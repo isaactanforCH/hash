@@ -192,7 +192,7 @@ const metricSchema = z.object({
 const constraintSchema = z.object({
   ...currentConstraintSchema.shape,
   id: z.string(),
-  name: z.string(),
+  name: legacyNameSchema,
   expression: z.string().default(""),
 });
 
