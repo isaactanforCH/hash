@@ -1,3 +1,5 @@
+import { browserToolResultOf } from "../../client-tools/browser-tool-result";
+
 import type {
   ConversationCall,
   ConversationMessage,
@@ -64,6 +66,12 @@ const textStatusOf = (
   }
 };
 
+/** A browser result's metadata is the part's UI-only `artifact`, never its `result`. */
+const resultOf = (output: unknown) => {
+  const { output: result, metadata } = browserToolResultOf(output);
+  return metadata === undefined ? { result } : { result, artifact: metadata };
+};
+
 const toThreadPart = (
   part: ConversationMessagePart,
   isLast: boolean,
@@ -125,7 +133,7 @@ const toThreadPart = (
     // The AI SDK parts carry no raw input text while input streams, so `argsText`
     // is left to assistant-ui; how a block shows unfinished input is C2's call.
     args,
-    ...(part.state === "output-available" ? { result: part.output } : {}),
+    ...(part.state === "output-available" ? resultOf(part.output) : {}),
     ...(part.state === "output-error"
       ? { result: part.errorText, isError: true }
       : {}),
