@@ -64,9 +64,10 @@ export const styles = sva({
       gap: "1",
       flexShrink: "0",
       paddingX: "[var(--tabs-trigger-px)]",
-      paddingY: "var(--form-padding-y)",
+      // Tabs have no border, so its width is padding: a tab is as tall as a bordered control
+      paddingY: "[calc(var(--form-padding-y) + var(--form-border-width))]",
       minHeight:
-        "[calc(round(var(--form-line-height) * var(--leading-factor, 1), 2px) + var(--form-padding-y) * 2)]",
+        "[calc(round(var(--form-line-height) * var(--leading-factor, 1), 2px) + var(--form-padding-y) * 2 + var(--form-border-width) * 2)]",
       fontWeight: "medium",
       whiteSpace: "nowrap",
       textDecoration: "none",
@@ -185,53 +186,69 @@ export const styles = sva({
     },
     // The size vars are declared on the ark root (anchored from the wrapper
     // via :has) so that the sibling tab panels can read them too, not just
-    // the wrapper's own subtree. --tabs-trigger-py mirrors the formSizes
-    // --form-padding-y value, which lives on the trigger and is likewise out
-    // of the panels' reach.
+    // the wrapper's own subtree. --tabs-trigger-py repeats the trigger's
+    // vertical padding (the formSizes --form-padding-y plus the 1px
+    // --form-border-width), which lives on the trigger and is likewise out
+    // of the panels' reach; the actions' strut repeats its text style. Both
+    // are written out because Panda only extracts values that appear here.
     size: {
       xs: {
         wrapper: {
           "[data-scope='tabs'][data-part='root']:has(> &)": {
             "--tabs-trigger-px": "spacing.2",
-            "--tabs-trigger-py": "spacing.0",
+            "--tabs-trigger-py": "calc(var(--spacing-1) + 1px)",
             "--tabs-panel-p": "spacing.2",
             "--tabs-radius": "radii.md",
           },
         },
         trigger: formSizes.variants.sizes.xs,
+        actions: {
+          "&::before": { textStyle: "xs" },
+        },
       },
       sm: {
         wrapper: {
           "[data-scope='tabs'][data-part='root']:has(> &)": {
             "--tabs-trigger-px": "spacing.2",
-            "--tabs-trigger-py": "spacing.0.5",
+            "--tabs-trigger-py":
+              "calc((var(--spacing-0\\.5) + var(--spacing-1)) / 2 + 1px)",
             "--tabs-panel-p": "spacing.2.5",
             "--tabs-radius": "radii.lg",
           },
         },
         trigger: formSizes.variants.sizes.sm,
+        actions: {
+          "&::before": { textStyle: "sm" },
+        },
       },
       md: {
         wrapper: {
           "[data-scope='tabs'][data-part='root']:has(> &)": {
             "--tabs-trigger-px": "spacing.3",
-            "--tabs-trigger-py": "spacing.1",
+            "--tabs-trigger-py":
+              "calc((var(--spacing-0\\.5) + var(--spacing-1)) / 2 + 1px)",
             "--tabs-panel-p": "spacing.3",
             "--tabs-radius": "radii.lg",
           },
         },
         trigger: formSizes.variants.sizes.md,
+        actions: {
+          "&::before": { textStyle: "base" },
+        },
       },
       lg: {
         wrapper: {
           "[data-scope='tabs'][data-part='root']:has(> &)": {
             "--tabs-trigger-px": "spacing.4",
-            "--tabs-trigger-py": "spacing.2",
+            "--tabs-trigger-py": "calc(var(--spacing-1) + 1px)",
             "--tabs-panel-p": "spacing.4",
             "--tabs-radius": "radii.lg",
           },
         },
         trigger: formSizes.variants.sizes.lg,
+        actions: {
+          "&::before": { textStyle: "lg" },
+        },
       },
     },
     orientation: {
@@ -247,11 +264,18 @@ export const styles = sva({
           maskImage:
             "[linear-gradient(to right, transparent 0, black var(--tabs-fade-start, 0px), black calc(100% - var(--tabs-fade-end, 0px)), transparent 100%)]",
         },
+        // A zero-width strut stands in for a tab label, so the actions share the tabs' baseline
         actions: {
           marginLeft: "[auto]",
           paddingLeft: "2",
-          alignItems: "flex-end",
-          paddingBottom: "[var(--tabs-trigger-py)]",
+          alignSelf: "center",
+          alignItems: "baseline",
+          "&::before": {
+            content: "'\\200B'",
+            width: "0",
+            marginRight: "-1",
+            paddingY: "[var(--tabs-trigger-py)]",
+          },
         },
         content: {
           paddingY: "[var(--tabs-panel-p)]",

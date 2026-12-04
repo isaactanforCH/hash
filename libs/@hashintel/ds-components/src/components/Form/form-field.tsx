@@ -90,10 +90,12 @@ const FormField = ({
   // inline additionally nests the label inside inlineControl, where a
   // <legend> would not name the fieldset — the label becomes a <span>
   const isLegend = as === "legend";
+  // beside a description the actions leave the label row, so they cannot push it down
+  const hasHeader = layout === "block" && Boolean(description && labelActions);
   const labelType =
     as === "label"
       ? { as, htmlFor: id }
-      : { as: layout === "inline" ? ("span" as const) : as };
+      : { as: layout === "inline" || hasHeader ? ("span" as const) : as };
 
   const labelEl = (
     <Label
@@ -101,7 +103,7 @@ const FormField = ({
       size={size}
       direction={labelDirection}
       required={required}
-      actions={layout === "block" ? labelActions : undefined}
+      actions={layout === "block" && !hasHeader ? labelActions : undefined}
       tooltip={labelTooltip}
       disabled={disabled}
       hide={hideLabel}
@@ -182,8 +184,20 @@ const FormField = ({
       className={cx(classes.root, className)}
       data-part="form-field"
     >
-      {labelEl}
-      {descriptionEl}
+      {hasHeader ? (
+        <div className={classes.header}>
+          <div className={classes.headerText}>
+            {labelEl}
+            {descriptionEl}
+          </div>
+          <span className={classes.headerActions}>{labelActions}</span>
+        </div>
+      ) : (
+        <>
+          {labelEl}
+          {descriptionEl}
+        </>
+      )}
       {controlEl}
       {descriptionBottomEl}
       {errorsEl}

@@ -4,7 +4,7 @@ export const contentStyles = cva({
   base: {
     borderRadius: "md",
     paddingX: "2",
-    paddingY: "1",
+    paddingY: "1.5",
     textStyle: "xs",
     maxWidth: "[300px]",
     wordWrap: "break-word",
