@@ -331,6 +331,7 @@ const featureFlagHiddenPathnames: Record<FeatureFlag, string[]> = {
   ai: ["/goals"],
   supplyChain: [],
   dashboards: ["/dashboards", "/dashboard/[dashboard-id]"],
+  flowIntegrations: ["/settings/integrations/clay"],
 };
 
 AppWithTypeSystemContextProvider.getInitialProps = async (appContext) => {
