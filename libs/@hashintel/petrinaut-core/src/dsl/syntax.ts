@@ -1,0 +1,217 @@
+/**
+ * The words of the net DSL and the tree a text parses to. Every node says
+ * where it stands in the text, so a diagnostic and a completion can point at
+ * it.
+ */
+
+export type Span = { from: number; to: number };
+
+export type DslDiagnostic = Span & {
+  severity: "error" | "warning";
+  message: string;
+};
+
+/** The file extension of a net written in the DSL. */
+export const dslFileExtension = ".petrinaut";
+
+/** The keywords that open a declaration, in the order a text reads best. */
+export const dslDeclarationKinds = [
+  "net",
+  "type",
+  "parameter",
+  "place",
+  "transition",
+  "metric",
+  "constraint",
+  "scenario",
+] as const;
+
+export type DslDeclarationKind = (typeof dslDeclarationKinds)[number];
+
+/** How a property writes its value. */
+export type DslValueForm = "text" | "number" | "word" | "code" | "codeOrNumber";
+
+/**
+ * The optional properties of each declaration, written in its block, with
+ * the form of the value each takes. The parser, the completion and the
+ * highlighting all read this table.
+ */
+export const dslProperties: Record<
+  DslDeclarationKind,
+  Readonly<Record<string, DslValueForm>>
+> = {
+  net: { description: "text" },
+  type: { color: "text", description: "text" },
+  parameter: { type: "word", name: "text" },
+  place: { type: "word", capacity: "number", description: "text" },
+  transition: {
+    rate: "codeOrNumber",
+    guard: "code",
+    kernel: "code",
+    description: "text",
+  },
+  metric: { description: "text" },
+  constraint: { description: "text" },
+  scenario: { name: "text", description: "text" },
+};
+
+/** What a declaration is called in a message. */
+export const dslDeclarationLabels: Record<DslDeclarationKind, string> = {
+  net: "net",
+  type: "token type",
+  parameter: "parameter",
+  place: "place",
+  transition: "transition",
+  metric: "metric",
+  constraint: "constraint",
+  scenario: "scenario",
+};
+
+/** The words before an input place that say how the transition reads it. */
+export const dslArcModes = ["read", "inhibit"] as const;
+
+/** The types an attribute of a token type takes. */
+export const dslAttributeTypes = [
+  "real",
+  "integer",
+  "boolean",
+  "uuid",
+  "string",
+] as const;
+
+/** The types a parameter takes. */
+export const dslParameterTypes = ["real", "integer", "boolean"] as const;
+
+/** The properties whose value is a TypeScript function body. */
+export const dslCodeProperties = ["rate", "guard", "kernel"] as const;
+
+export type DslWord = Span & { kind: "word"; text: string };
+export type DslText = Span & { kind: "text"; value: string };
+/** `text` is the number as it is written. */
+export type DslNumber = Span & { kind: "number"; value: number; text: string };
+export type DslBoolean = Span & { kind: "boolean"; value: boolean };
+
+/** A TypeScript function body between braces. */
+export type DslCode = Span & {
+  kind: "code";
+  /** The body as the model keeps it: without the indentation of its block. */
+  code: string;
+  /** The text between the braces, as it is written. */
+  raw: Span;
+};
+
+/** One token of a scenario, as `{ wait: 0, urgent: false }`. */
+export type DslRow = Span & {
+  fields: { key: DslWord; value: DslNumber | DslBoolean | DslText }[];
+};
+
+/** The tokens a scenario puts in a place with a token type. */
+export type DslRows = Span & { kind: "rows"; rows: DslRow[] };
+
+export type DslValue = DslWord | DslText | DslNumber | DslCode;
+
+export type DslProperty = Span & {
+  key: DslWord;
+  /** Null where the value is missing or is not of the form the key takes. */
+  value: DslValue | null;
+};
+
+/** One place of a rule of arcs, with its weight and how an input reads it. */
+export type DslArcTerm = Span & {
+  place: DslWord;
+  weight: DslNumber | null;
+  mode: DslWord | null;
+};
+
+/** The arcs of a transition: `Inputs -> Outputs`. */
+export type DslArcs = Span & {
+  inputs: DslArcTerm[];
+  outputs: DslArcTerm[];
+  arrow: Span;
+};
+
+export type DslAttribute = Span & { name: DslWord; type: DslWord | null };
+
+/** What a scenario sets: the tokens of a place, or the value of a parameter. */
+export type DslAssignment = Span & {
+  target: DslWord;
+  value: DslNumber | DslBoolean | DslRows | null;
+};
+
+/** The expression of a metric or of a constraint, as it is written. */
+export type DslExpression = Span & { text: string };
+
+type DeclarationBase<Kind extends DslDeclarationKind> = Span & {
+  kind: Kind;
+  keyword: DslWord;
+  /** The id. Null where it is missing, and for the `net` line. */
+  name: DslWord | null;
+  /** From `{` to past `}`. Null where the declaration has no block. */
+  block: (Span & { closed: boolean }) | null;
+  properties: DslProperty[];
+};
+
+export type DslNetDeclaration = DeclarationBase<"net"> & {
+  title: DslText | null;
+};
+
+export type DslTypeDeclaration = DeclarationBase<"type"> & {
+  attributes: DslAttribute[];
+  /** From `(` to past `)`. Null for a type with no attribute. */
+  attributeList: Span | null;
+};
+
+export type DslParameterDeclaration = DeclarationBase<"parameter"> & {
+  value: DslNumber | DslBoolean | null;
+};
+
+export type DslPlaceDeclaration = DeclarationBase<"place">;
+
+export type DslTransitionDeclaration = DeclarationBase<"transition"> & {
+  arcs: DslArcs | null;
+};
+
+type ExpressionDeclaration<Kind extends "metric" | "constraint"> =
+  DeclarationBase<Kind> & {
+    /** Where the expression starts: past `=`. Null where `=` is missing. */
+    expressionFrom: number | null;
+    expression: DslExpression | null;
+  };
+
+export type DslExpressionDeclaration =
+  | ExpressionDeclaration<"metric">
+  | ExpressionDeclaration<"constraint">;
+
+export type DslScenarioDeclaration = DeclarationBase<"scenario"> & {
+  assignments: DslAssignment[];
+};
+
+export type DslDeclaration =
+  | DslNetDeclaration
+  | DslTypeDeclaration
+  | DslParameterDeclaration
+  | DslPlaceDeclaration
+  | DslTransitionDeclaration
+  | DslExpressionDeclaration
+  | DslScenarioDeclaration;
+
+/** A text as a list of declarations, in the order they are written. */
+export type DslDocument = { declarations: DslDeclaration[] };
+
+export const isDeclarationKind = (word: string): word is DslDeclarationKind =>
+  (dslDeclarationKinds as readonly string[]).includes(word);
+
+/** The property `key` of a declaration, the first one where it is set twice. */
+export const propertyOf = (
+  declaration: DslDeclaration,
+  key: string,
+): DslProperty | undefined =>
+  declaration.properties.find((property) => property.key.text === key);
+
+/** `a`, `b` and `c`, each as code. */
+export const listWords = (words: readonly string[]): string => {
+  const quoted = words.map((word) => `\`${word}\``);
+  return quoted.length <= 1
+    ? (quoted[0] ?? "")
+    : `${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)!}`;
+};
