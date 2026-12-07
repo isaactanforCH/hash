@@ -26,7 +26,7 @@ const messageStatusOf = (
   message: ConversationMessage,
   calls: readonly (ConversationCall | undefined)[],
 ): MessageStatus | undefined => {
-  if (message.role === "user") {
+  if (message.role !== "assistant") {
     return undefined;
   }
   const { status } = message;
@@ -156,11 +156,29 @@ const toThreadPart = (
   };
 };
 
+/** assistant-ui takes a system message only as exactly one text part. */
+const systemContentOf = (message: ConversationMessage): ThreadPart[] => [
+  {
+    type: "text",
+    text: message.parts
+      .flatMap((part) => (part.type === "text" ? [part.text] : []))
+      .join("\n"),
+  },
+];
+
 const toThreadMessage = (
   message: ConversationMessage,
   calls: ConversationView["calls"],
   callsOfMessage: readonly (ConversationCall | undefined)[],
 ): ThreadMessageLike => {
+  if (message.role === "system") {
+    return {
+      id: message.id,
+      role: "system",
+      content: systemContentOf(message),
+      metadata: { custom: { ...message.metadata } },
+    };
+  }
   const status = messageStatusOf(message, callsOfMessage);
   const content: ThreadPart[] = [];
   message.parts.forEach((part, index) => {

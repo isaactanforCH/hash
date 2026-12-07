@@ -50,10 +50,19 @@ export type ConversationAssistantMessage = ConversationMessageBase & {
   readonly status: ConversationMessageStatus;
 };
 
+/**
+ * A note the host adds to the transcript, as the AI SDK's `UIMessage` with
+ * `role: "system"`: no status and no send state.
+ */
+export type ConversationSystemMessage = ConversationMessageBase & {
+  readonly role: "system";
+};
+
 /** A display message: the AI SDK's parts in an envelope that adds what `UIMessage` lacks. */
 export type ConversationMessage =
   | ConversationUserMessage
-  | ConversationAssistantMessage;
+  | ConversationAssistantMessage
+  | ConversationSystemMessage;
 
 /** The answers to a call awaiting consent, by assistant-ui's `ToolApprovalOptionKind`. */
 export type ApprovalOptionKind = "allow-once" | "allow-always" | "reject-once";
