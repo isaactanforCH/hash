@@ -255,7 +255,6 @@ const ConversationAiAssistantPanel = ({
       // The contents read tool outputs whole, so a browser result's metadata,
       // kept beside its output for the conversation runtime, is left out here.
       messages={withoutBrowserResultMetadata(panel.displayMessages)}
-      noReply={panel.noReply}
       renderSystemMessage={aiAssistant.renderSystemMessage}
       onClearMessages={panel.onClearMessages}
       onInputChange={panel.onInputChange}
