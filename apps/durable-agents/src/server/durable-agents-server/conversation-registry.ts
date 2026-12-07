@@ -16,6 +16,10 @@
  * bound to the new Harness, its agent gets the request-slot gate and the turn
  * limit, and the host's `afterBind` installs what the conversation's stored
  * state decides.
+ *
+ * Each Harness is given `onWake` (`createWakeKeeper`): its value is recorded to
+ * the storage, for a process without the conversation open to find, and a
+ * timer for its `at` resumes the Harness, which arms none of its own.
  */
 import {
   type AgentChange,
@@ -40,6 +44,7 @@ import {
   bindBrowserDocument,
   endPreParkingBrowserCalls,
 } from "../../browser-call/browser-call";
+import { createWakeKeeper } from "./conversation-sweep";
 
 import type {
   ConversationStorageExists,
@@ -234,6 +239,17 @@ export const createConversationRegistry = (
     const host = createHostBinding();
     const registry = options.createRegistry(host);
     registry.install(gate.extension);
+    const wake = createWakeKeeper({
+      now: options.now,
+      record: storage.recordWake?.bind(storage),
+      // Reported as Pi Durable reports a throwing `onWake`.
+      onError: (error) =>
+        options.onReport?.(conversationId, {
+          kind: "host_error",
+          callback: "onWake",
+          error,
+        }),
+    });
     const harness = await Harness.open(
       storage,
       {
@@ -242,9 +258,11 @@ export const createConversationRegistry = (
         settings: enforcedSettings(options.settings, limits.restartLimit),
         now: options.now,
         onReport: (report) => options.onReport?.(conversationId, report),
+        onWake: wake.onWake,
       },
       context,
     );
+    harness.subscribeClose(wake.stop);
     // Open schedules nothing, so no tool, hook or section runs before this.
     host.bind(harness);
     try {
@@ -296,6 +314,7 @@ export const createConversationRegistry = (
       });
       // Continue whatever run the conversation's previous owner left unfinished.
       harness.resume();
+      wake.start(() => harness.resume());
       limits.onOpen?.(conversationId);
       return entry;
     } catch (error) {
@@ -388,6 +407,12 @@ export const createConversationRegistry = (
       : undefined;
   };
 
+  /** The conversations open here, not closing; some may since have lost ownership. */
+  const openConversationIds = () =>
+    [...opened].flatMap(([conversationId, { closing }]) =>
+      closing ? [] : [conversationId],
+    );
+
   const close = async () => {
     closed = true;
     await Promise.allSettled(pending.values());
@@ -399,7 +424,7 @@ export const createConversationRegistry = (
     ]);
   };
 
-  return { acquire, create, ifOwned, close };
+  return { acquire, create, ifOwned, openConversationIds, close };
 };
 
 export type ConversationRegistry = ReturnType<
