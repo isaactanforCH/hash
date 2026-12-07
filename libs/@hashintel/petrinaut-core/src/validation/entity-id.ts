@@ -4,8 +4,8 @@
  *
  * A parameter, a token attribute and a scenario parameter are snake_case, as
  * the variables code reads them as: `parameters.<id>`, `token.<id>` and
- * `scenario.<id>`. A constraint is snake_case too. Every other kind is
- * PascalCase. Code reads a place as `input.<id>`.
+ * `scenario.<id>`. Every other kind is PascalCase, so the case of an id says
+ * which of the two it is. Code reads a place as `input.<id>`.
  */
 import { z } from "zod";
 
@@ -43,7 +43,7 @@ export const entityIdCases: Record<EntityIdKind, EntityIdCase> = {
   component: "pascal",
   parameter: "snake",
   metric: "pascal",
-  constraint: "snake",
+  constraint: "pascal",
   scenario: "pascal",
   typeElement: "snake",
   scenarioParameter: "snake",
@@ -59,7 +59,7 @@ const kindWords: Record<EntityIdKind, { label: string; stem: string }> = {
   component: { label: "component", stem: "Component" },
   parameter: { label: "parameter", stem: "parameter" },
   metric: { label: "metric", stem: "Metric" },
-  constraint: { label: "constraint", stem: "constraint" },
+  constraint: { label: "constraint", stem: "Constraint" },
   scenario: { label: "scenario", stem: "Scenario" },
   typeElement: { label: "dimension", stem: "dimension" },
   scenarioParameter: { label: "scenario parameter", stem: "parameter" },

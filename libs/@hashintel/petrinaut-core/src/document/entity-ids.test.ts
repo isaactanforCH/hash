@@ -573,9 +573,9 @@ describe("a rename in the expressions of the document", () => {
       },
     ],
     constraints: [
-      { id: "short_queue", expression: "Queue.count <= 10 AND Waiting < 5" },
+      { id: "ShortQueue", expression: "Queue.count <= 10 AND Waiting < 5" },
       {
-        id: "light_load",
+        id: "LightLoad",
         expression: "Queue.sum(.wait) < 100",
         dialect: "fluent",
       },
@@ -607,9 +607,9 @@ describe("a rename in the expressions of the document", () => {
       "return metrics.Waiting + state.places.Line.count;",
     );
     expect(sdcpn.constraints).toEqual([
-      { id: "short_queue", expression: "Line.count <= 10 AND Waiting < 5" },
+      { id: "ShortQueue", expression: "Line.count <= 10 AND Waiting < 5" },
       {
-        id: "light_load",
+        id: "LightLoad",
         expression: "Line.sum(.wait) < 100",
         dialect: "fluent",
       },
@@ -668,12 +668,12 @@ describe("a rename in the expressions of the document", () => {
     const { sdcpn, effects } = renameEntityId(written, {
       kind: "constraint",
       componentId: null,
-      from: "short_queue",
-      to: "queue_stays_short",
+      from: "ShortQueue",
+      to: "QueueStaysShort",
     });
     expect(sdcpn.constraints!.map(({ id }) => id)).toEqual([
-      "queue_stays_short",
-      "light_load",
+      "QueueStaysShort",
+      "LightLoad",
     ]);
     expect(sdcpn.metrics).toBe(written.metrics);
     expect(effects).toEqual({
@@ -684,7 +684,7 @@ describe("a rename in the expressions of the document", () => {
     });
     expect(
       entityIdsInScope(written, { kind: "constraint", componentId: null }).has(
-        "short_queue",
+        "ShortQueue",
       ),
     ).toBe(true);
   });
@@ -692,7 +692,7 @@ describe("a rename in the expressions of the document", () => {
   it("leaves an expression that does not parse to its end as it is around the names it can read", () => {
     const broken: SDCPN = {
       ...written,
-      constraints: [{ id: "draft", expression: "Queue.count <= (" }],
+      constraints: [{ id: "Draft", expression: "Queue.count <= (" }],
     };
     expect(
       renameEntityId(broken, {
@@ -701,6 +701,6 @@ describe("a rename in the expressions of the document", () => {
         from: "Queue",
         to: "Line",
       }).sdcpn.constraints,
-    ).toEqual([{ id: "draft", expression: "Line.count <= (" }]);
+    ).toEqual([{ id: "Draft", expression: "Line.count <= (" }]);
   });
 });

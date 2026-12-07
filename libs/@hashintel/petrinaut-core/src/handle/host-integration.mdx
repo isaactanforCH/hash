@@ -117,11 +117,12 @@ proper.
   id it is given, so its `handle.id` may differ from `opts.id`.
 - **An entity has a readable id, kept as written.** A place, a transition, a
   component instance, a token type, a differential equation, a component, a
-  metric and a scenario write theirs in PascalCase (`ServeCustomer`). A
-  parameter, a token attribute and a scenario parameter write theirs
-  in snake_case (`arrival_rate`). An id is 32 characters at most. It is
-  unique among all the entities of its net, whatever their kinds: the root
-  net, with the metrics and scenarios of the document, or one component. A
+  metric, a constraint and a scenario write theirs in PascalCase
+  (`ServeCustomer`). A parameter, a token attribute and a scenario parameter
+  write theirs in snake_case (`arrival_rate`). An id is 32 characters at
+  most. It is unique among all the entities of its net, whatever their
+  kinds: the root net, with the metrics, constraints and scenarios of the
+  document, or one component. A
   token attribute is unique within its token type, a scenario parameter
   within its scenario, and a component among the components. Code reads an
   entity by its id (`input.Queue`, `parameters.arrival_rate`), and no entity

@@ -2017,13 +2017,13 @@ describe("metrics and constraints", () => {
       { id: "Typed", code: "return metrics.Gone;" },
     ],
     constraints: [
-      { id: "stays_short", expression: "Queue.count <= 10" },
+      { id: "StaysShort", expression: "Queue.count <= 10" },
       {
-        id: "whole_run",
+        id: "WholeRun",
         expression: "ALWAYS(Total < 100, 0, 50) AND Missing > 0",
       },
-      { id: "no_condition", expression: "Backlog + 1" },
-      { id: "draft", expression: "" },
+      { id: "NoCondition", expression: "Backlog + 1" },
+      { id: "Draft", expression: "" },
     ],
   };
 
@@ -2053,12 +2053,12 @@ describe("metrics and constraints", () => {
         messages: ["Unknown metric `Gone`."],
       },
       {
-        item: "constraint whole_run",
+        item: "constraint WholeRun",
         at: ["Missing"],
         messages: ['No place, parameter or metric named "Missing".'],
       },
       {
-        item: "constraint no_condition",
+        item: "constraint NoCondition",
         // At the end of the text, where the comparison is missing.
         at: [""],
         messages: [expect.stringMatching(/^A constraint is a condition/u)],

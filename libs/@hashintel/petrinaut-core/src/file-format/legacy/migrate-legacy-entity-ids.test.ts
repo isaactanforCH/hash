@@ -283,7 +283,7 @@ describe("migrateLegacyEntityIds", () => {
     );
     expect(document.constraints).toEqual([
       {
-        id: "enough_stock",
+        id: "EnoughStock",
         expression: "RawMaterial.count >= 1 AND WornShare < 0.5",
       },
     ]);
@@ -292,7 +292,7 @@ describe("migrateLegacyEntityIds", () => {
       kind: "constraint",
       componentId: null,
       from: "0f0e0d0c-1111-4222-8333-000000000004",
-      to: "enough_stock",
+      to: "EnoughStock",
       formerName: "Enough stock",
     });
   });

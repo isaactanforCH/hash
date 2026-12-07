@@ -144,10 +144,10 @@ New nodes get an ID automatically (`Place1`, `Place2`, `Transition1`, etc.). Ren
 
 Everything in a net has one **ID**: places, transitions, component instances, token types and their dimensions, differential equations, parameters, metrics, constraints, scenarios and scenario parameters. The ID is what the canvas and every list show, and what code reads: `input.Queue`, `parameters.arrival_rate`, `state.places.Queue.count`. Nothing has a separate name, except a parameter, which keeps a **Name** as a label beside its ID, and a [scenario](scenarios.md#what-a-scenario-contains), which can take one. A [fusion](composition.md#fusing-places) has no ID: it is known by the places it fuses.
 
-| Written in                                                           | For                                                                                                           | Example                   |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| PascalCase: a capital letter, then letters and digits                | places, transitions, component instances, token types, differential equations, components, metrics, scenarios | `ServeCustomer`, `Stage1` |
-| snake_case: lowercase words and digits, joined by single underscores | parameters, constraints, dimensions of a token type, scenario parameters                                      | `arrival_rate`            |
+| Written in                                                           | For                                                                                                                        | Example                   |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| PascalCase: a capital letter, then letters and digits                | places, transitions, component instances, token types, differential equations, components, metrics, constraints, scenarios | `ServeCustomer`, `Stage1` |
+| snake_case: lowercase words and digits, joined by single underscores | parameters, dimensions of a token type, scenario parameters                                                                | `arrival_rate`            |
 
 An ID has 32 characters at most. It cannot be a word that code reserves: `and`, `or`, `not`, `let`, `in`, `true`, `false`, `null`, `acc`, or a built-in JavaScript property name such as `constructor`.
 

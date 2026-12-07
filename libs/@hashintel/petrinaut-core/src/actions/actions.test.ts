@@ -4193,16 +4193,16 @@ describe("Petrinaut core renameEntity", () => {
       code: "// expression: Queue.count\nreturn 0;",
     });
     instance.mutations.addConstraint({
-      id: "short_queue",
+      id: "ShortQueue",
       expression: "Queue.count <= 10 AND LineLength < 20",
     });
 
     expect(() =>
-      instance.mutations.addConstraint({ id: "service_rate", expression: "" }),
-    ).toThrow("ID `service_rate` already exists in the target net.");
+      instance.mutations.addConstraint({ id: "LineLength", expression: "" }),
+    ).toThrow("ID `LineLength` already exists in the target net.");
     expect(() =>
-      instance.mutations.addConstraint({ id: "Short queue", expression: "" }),
-    ).toThrow("snake_case");
+      instance.mutations.addConstraint({ id: "short_queue", expression: "" }),
+    ).toThrow("PascalCase");
 
     instance.mutations.renameEntity({ kind: "place", id: "Queue", to: "Line" });
     instance.mutations.renameEntity({
@@ -4212,13 +4212,13 @@ describe("Petrinaut core renameEntity", () => {
     });
     instance.mutations.renameEntity({
       kind: "constraint",
-      id: "short_queue",
-      to: "line_stays_short",
+      id: "ShortQueue",
+      to: "LineStaysShort",
     });
 
     expect(instance.definition.get().constraints).toEqual([
       {
-        id: "line_stays_short",
+        id: "LineStaysShort",
         expression: "Line.count <= 10 AND Waiting < 20",
       },
     ]);
@@ -4229,8 +4229,8 @@ describe("Petrinaut core renameEntity", () => {
     expect(() =>
       instance.mutations.renameEntity({
         kind: "constraint",
-        id: "line_stays_short",
-        to: "service_rate",
+        id: "LineStaysShort",
+        to: "Waiting",
       }),
     ).toThrow("another entity has that ID already");
   });

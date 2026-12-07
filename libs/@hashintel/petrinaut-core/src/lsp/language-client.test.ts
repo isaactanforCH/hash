@@ -118,7 +118,7 @@ describe("createLanguageClient diagnostics", () => {
         diagnostics: [diagnostic("metric")],
       },
       {
-        uri: getDocumentUri("constraint", "short"),
+        uri: getDocumentUri("constraint", "Short"),
         diagnostics: [diagnostic("constraint")],
       },
       {

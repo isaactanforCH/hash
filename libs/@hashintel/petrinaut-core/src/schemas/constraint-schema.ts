@@ -8,7 +8,7 @@ export const modelConstraintSchema = z
   .strictObject({
     id: entityIdSchema("constraint").meta({
       description:
-        "The constraint's ID, which is also how it is shown. snake_case, 32 characters at most (e.g. `queue_stays_short`). Unique among the entities of the root net.",
+        "The constraint's ID, which is also how it is shown. PascalCase, 32 characters at most (e.g. `QueueStaysShort`). Unique among the entities of the root net.",
     }),
     description: z.string().optional().meta({
       description: "Optional constraint summary shown to users.",
