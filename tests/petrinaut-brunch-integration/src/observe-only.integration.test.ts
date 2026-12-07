@@ -24,6 +24,8 @@ import {
 } from "@hashintel/brunch-agent";
 import {
   canonicalPetrinautClientToolNames,
+  createConversationSession,
+  createConversationSource,
   createConversationStore,
   createFlueConversationBackend,
   createInBandBrowserCalls,
@@ -48,6 +50,8 @@ import type {
   ConversationEvent,
   ConversationState,
   ConversationStoreOptions,
+  ConversationTools,
+  ConversationView,
   FlueConversationBackendOptions,
 } from "@hashintel/brunch-agent/client";
 
@@ -334,6 +338,14 @@ const wireFor = (conversation: Conversation, toolCallId: string) =>
   conversation.wire.filter(
     (event) => event.path === encodeURIComponent(toolCallId),
   );
+
+/** Every browser-call request for `toolCallId`: its claim and result, and its `/fail` and `/lease` posts. */
+const wireUnder = (conversation: Conversation, toolCallId: string) => {
+  const path = encodeURIComponent(toolCallId);
+  return conversation.wire.filter(
+    (event) => event.path === path || event.path.startsWith(`${path}/`),
+  );
+};
 
 const runOf = (driver: ReturnType<typeof startDriver>, toolCallId: string) => {
   const record = driver.runs.get(toolCallId);
@@ -911,6 +923,11 @@ test("the conversation store carries one send and one browser call to a settled 
   }
 }, 30_000);
 
+/** The browser tools the page runs on its own, as the store's tools name them. */
+const browserTools: ConversationTools = {
+  runsInBrowser: (toolName) => browserToolFacts(toolName).automatic,
+};
+
 /** A second Flue client for `conversation` whose requests go through `fetch`. */
 const clientThrough = (
   conversation: Conversation,
@@ -1358,6 +1375,10 @@ test("the store stops a reply another page started", async () => {
     );
     expect(store.getState().submissionsStartedHere.size).toBe(0);
     expect(store.getState().calls.size).toBe(0);
+    // The other page's issued call shows here as held elsewhere.
+    expect(
+      createConversationSource(store, { tools: browserTools }).getView().calls,
+    ).toEqual({ "o10-elsewhere": { status: "held-elsewhere" } });
 
     const stoppedAt = now();
     store.dispatch({ type: "stopRequested" });
@@ -1626,7 +1647,7 @@ test("a Stop while a removal awaits consent ends it, and an answer after that ch
 
     expect(executed).toEqual(["readNetOutline"]);
     expect(
-      wireFor(conversation, "o12-remove").filter(
+      wireUnder(conversation, "o12-remove").filter(
         (event) => event.at >= stoppedAt && event.method === "POST",
       ),
     ).toEqual([]);
@@ -1646,3 +1667,248 @@ test("a Stop while a removal awaits consent ends it, and an answer after that ch
     close();
   }
 }, 30_000);
+
+/** The status each view showed for `toolCallId`, in order, without repeats. */
+const callStatusesIn = (
+  views: readonly ConversationView[],
+  toolCallId: string,
+) => {
+  const statuses: string[] = [];
+  for (const view of views) {
+    const status = view.calls[toolCallId]?.status;
+    if (status !== undefined && statuses.at(-1) !== status) {
+      statuses.push(status);
+    }
+  }
+  return statuses;
+};
+
+test("a session rebuilt mid-turn stops the reply it left, asks again for a tool it always allowed, and runs nothing after it ended", async () => {
+  const conversation = await conversationFor("session-rebuilt");
+  // The session resolves its chat endpoint against the page's origin.
+  vi.stubGlobal("window", { location: { origin: "http://brunch.test" } });
+  const coordinators: ReturnType<
+    typeof createBrunchMutationApprovalCoordinator
+  >[] = [];
+  const executed: {
+    readonly session: string;
+    readonly toolCallId: string;
+    readonly at: number;
+  }[] = [];
+  const restored: string[] = [];
+  const reported: unknown[] = [];
+  const heldCall = "o13-second-remove";
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const sessionFor = (name: string) =>
+    createConversationSession({
+      connection: {
+        actorKey: conversation.identity.actorKey,
+        chatEndpoint: "http://brunch.test/agents/petrinaut",
+        fetch: () => conversation.fetch,
+      },
+      binding: conversation.binding,
+      tools: { clientToolNames: canonicalPetrinautClientToolNames },
+      editor: {
+        // A read carries the revision it saw, which the server issues a change against.
+        metadataFor: () => ({ documentRevision: { before: "revision-1" } }),
+        prepareInput: () => {},
+        acceptsRevision: () => true,
+        execute: async ({ toolCallId, toolName }) => {
+          executed.push({ session: name, toolCallId, at: now() });
+          if (toolCallId === heldCall) {
+            entered.resolve();
+            // The editor finishes after the session ended: nothing is posted.
+            await release.promise;
+          }
+          return toolName === "removePlace" ? { applied: true } : outline;
+        },
+      },
+      approvals: {
+        createCoordinator: () => {
+          const coordinator = createBrunchMutationApprovalCoordinator();
+          coordinators.push(coordinator);
+          return coordinator;
+        },
+        optionsFor: approvalOptionsFor,
+        admissionFor: (coordinator) =>
+          createBrunchMutationAdmission(coordinator, () => undefined),
+      },
+      restoreDraft: (text) => restored.push(text),
+      report: (error) => reported.push(error),
+    });
+  /** Every view `session` shows, as its source changes. */
+  const viewsOfSession = (session: Awaited<ReturnType<typeof sessionFor>>) => {
+    const views: ConversationView[] = [];
+    session.source.subscribe(() => {
+      const view = session.source.getView();
+      if (views.at(-1) !== view) views.push(view);
+    });
+    return views;
+  };
+  const lastSubmission = () =>
+    conversation
+      .latest()
+      .conversation?.messages.findLast(({ purpose }) => purpose === "user")
+      ?.submissionId;
+
+  const first = await sessionFor("first");
+  let second: Awaited<ReturnType<typeof sessionFor>> | undefined;
+  try {
+    const firstViews = viewsOfSession(first);
+    await vi.waitFor(() => expect(conversation.latest().phase).toBe("absent"), {
+      timeout: 5_000,
+      interval: 10,
+    });
+
+    // The first turn: the person always allows the removal.
+    faux.setResponses(removalScript("o13-first"));
+    first.source.actions.send({ text: "Remove place one." });
+    await vi.waitFor(
+      () =>
+        expect(first.source.getView().calls["o13-first-remove"]).toEqual(
+          awaitingRemoval,
+        ),
+      { timeout: 10_000, interval: 10 },
+    );
+    first.source.actions.respondToApproval({
+      toolCallId: "o13-first-remove",
+      kind: "allow-always",
+    });
+    await vi.waitFor(
+      () =>
+        expect(first.source.getView()).toMatchObject({
+          isRunning: false,
+          calls: { "o13-first-remove": { status: "done" } },
+        }),
+      { timeout: 20_000, interval: 10 },
+    );
+    // This test's own observation opened before the conversation existed.
+    conversation.observation.refresh();
+    const firstSubmission = await vi.waitFor(
+      () => {
+        const submissionId = lastSubmission();
+        if (submissionId === undefined) {
+          throw new Error("The record shows no submission yet.");
+        }
+        return submissionId;
+      },
+      { timeout: 5_000, interval: 10 },
+    );
+    expect((await settled(conversation, firstSubmission)).outcome).toBe(
+      "completed",
+    );
+
+    // A later turn of the same session: the same tool runs without asking,
+    // and the editor is still running it when the session ends.
+    faux.setResponses([
+      fauxAssistantMessage(
+        [fauxToolCall("removePlace", { placeId: "place-2" }, { id: heldCall })],
+        { stopReason: "toolUse" },
+      ),
+      fauxAssistantMessage([fauxText("Should not be reached.")]),
+    ]);
+    first.source.actions.send({ text: "Remove place two." });
+    await entered.promise;
+    expect(callStatusesIn(firstViews, heldCall)).toEqual([
+      "waiting",
+      "running",
+    ]);
+    const secondSubmission = await vi.waitFor(
+      () => {
+        const submissionId = lastSubmission();
+        if (submissionId === undefined || submissionId === firstSubmission) {
+          throw new Error("The record shows no second submission yet.");
+        }
+        return submissionId;
+      },
+      { timeout: 5_000, interval: 10 },
+    );
+    expect(first.source.getView().isRunning).toBe(true);
+
+    // The binding or editor changes: the host ends the session mid-turn and
+    // builds another for the same conversation.
+    const endedAt = now();
+    first.end();
+    const firstEndedView = first.source.getView();
+    second = await sessionFor("second");
+    const secondViews = viewsOfSession(second);
+
+    // (a) The first session's leave stopped its running reply.
+    const settlement = await settled(conversation, secondSubmission);
+    release.resolve();
+    expect(settlement.outcome).toBe("aborted");
+    expect(firstEndedView.calls[heldCall]).toEqual({ status: "ended" });
+    expect(coordinators[0]?.getPendingSnapshot().size).toBe(0);
+
+    // (b) In the new session, the same tool asks again.
+    await vi.waitFor(
+      () =>
+        expect(second?.source.getView()).toMatchObject({
+          isRunning: false,
+          mayStop: false,
+        }),
+      { timeout: 10_000, interval: 10 },
+    );
+    faux.setResponses(removalScript("o13-third"));
+    second.source.actions.send({ text: "Remove place three." });
+    await vi.waitFor(
+      () =>
+        expect(second?.source.getView().calls["o13-third-remove"]).toEqual(
+          awaitingRemoval,
+        ),
+      { timeout: 10_000, interval: 10 },
+    );
+    expect(coordinators).toHaveLength(2);
+    expect(coordinators[1]?.approvalState("o13-third-remove")).toBe("awaiting");
+    second.source.actions.respondToApproval({
+      toolCallId: "o13-third-remove",
+      kind: "allow-once",
+    });
+    await vi.waitFor(
+      () =>
+        expect(second?.source.getView()).toMatchObject({
+          isRunning: false,
+          calls: { "o13-third-remove": { status: "done" } },
+        }),
+      { timeout: 20_000, interval: 10 },
+    );
+    faux.setResponses([]);
+
+    // (c) Nothing the first session started ran after it ended: its editor
+    // started no call, and none of its calls posted anything.
+    expect(
+      executed.filter(
+        ({ session, at }) => session === "first" && at >= endedAt,
+      ),
+    ).toEqual([]);
+    expect(
+      wireUnder(conversation, heldCall).filter(
+        (event) => event.at >= endedAt && event.method === "POST",
+      ),
+    ).toEqual([]);
+    expect(
+      executed.map(({ session, toolCallId }) => `${session} ${toolCallId}`),
+    ).toEqual([
+      "first o13-first-read",
+      "first o13-first-remove",
+      `first ${heldCall}`,
+      "second o13-third-read",
+      "second o13-third-remove",
+    ]);
+    expect(callStatusesIn(secondViews, "o13-third-remove")).toEqual([
+      "waiting",
+      "running",
+      "awaiting-consent",
+      "running",
+      "done",
+    ]);
+    expect(restored).toEqual([]);
+    expect(reported).toEqual([]);
+  } finally {
+    release.resolve();
+    first.end();
+    second?.end();
+    vi.unstubAllGlobals();
+  }
+}, 60_000);
