@@ -425,8 +425,6 @@ export type ModelConstraint = {
   description?: string;
   /** The condition, as text of the expression language. */
   expression: string;
-  /** How the text is written: `formula` where it is not said. */
-  dialect?: "formula" | "fluent";
 };
 
 /**

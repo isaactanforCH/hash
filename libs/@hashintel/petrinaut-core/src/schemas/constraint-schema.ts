@@ -21,10 +21,6 @@ export const modelConstraintSchema = z
         "Examples: `Queue <= 10`, `ALWAYS(Infected < 500, 0, 50)`.",
       ].join(" "),
     }),
-    dialect: z.enum(["formula", "fluent"]).optional().meta({
-      description:
-        "How the expression is written: `formula` (the default) or `fluent`.",
-    }),
   })
   .meta({
     description: "A condition the model is meant to keep.",

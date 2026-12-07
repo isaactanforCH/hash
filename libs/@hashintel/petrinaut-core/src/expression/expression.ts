@@ -1,7 +1,6 @@
 /** The entry of the expression layer: one call that reads, checks and lowers a text. */
 import { checkExpression } from "./check";
 import { lowerConstraint, type ConstraintProgram } from "./constraint-program";
-import { convertExpression } from "./convert";
 import { evaluateExpression, type ExpressionValues } from "./evaluate";
 import { formatExpression } from "./format";
 import { lowerMetricBody, lowerToTypeScript } from "./lower";
@@ -18,7 +17,6 @@ import type {
 import type { ExpressionModel, ExpressionTarget } from "./model";
 import type {
   ExpressionDiagnostic,
-  ExpressionDialect,
   ExpressionNode,
   ExpressionToken,
 } from "./syntax";
@@ -28,11 +26,9 @@ export type { ExpressionTrace, ExpressionValue } from "./evaluate";
 export {
   expressionFunctions,
   functionNamed,
-  listFunctions,
   parameterAt,
   parametersOf,
   signatureOf,
-  writeFunctionName,
 } from "./functions";
 export type { ExpressionFunction } from "./functions";
 export {
@@ -47,12 +43,7 @@ export type {
 } from "./model";
 export { renameInExpression, type ExpressionRenames } from "./rename";
 export { walkExpression, writeName } from "./syntax";
-export type {
-  CallNode,
-  ExpressionDiagnostic,
-  ExpressionDialect,
-  ExpressionNode,
-} from "./syntax";
+export type { CallNode, ExpressionDiagnostic, ExpressionNode } from "./syntax";
 
 /** What an expression lowers to, by what it is for. */
 export type LoweredExpression =
@@ -123,17 +114,11 @@ const metricsReadBy = (model: ExpressionModel, name: string): string[] =>
     const { tree } = parseExpression(
       tokenizeExpression(metric.expression),
       metric.expression.length,
-      metric.dialect,
     );
     if (tree === null) {
       return [];
     }
-    return checkExpression(
-      tree,
-      model,
-      { kind: "metric", self: name },
-      metric.dialect ?? "formula",
-    )
+    return checkExpression(tree, model, { kind: "metric", self: name })
       .references.filter((reference) => reference.target === "metric")
       .map((reference) => reference.name);
   });
@@ -143,14 +128,12 @@ const analyze = (
   text: string,
   model: ExpressionModel,
   target: ExpressionTarget,
-  dialect: ExpressionDialect,
   analyzeRead: (name: string) => ExpressionAnalysis | null,
 ): ExpressionAnalysis => {
   const tokens = tokenizeExpression(text);
   const { tree, diagnostics: syntaxDiagnostics } = parseExpression(
     tokens,
     text.length,
-    dialect,
   );
   if (tree === null) {
     return {
@@ -166,12 +149,8 @@ const analyze = (
       lowered: null,
     };
   }
-  const { types, ...checked } = checkExpression(
-    tree,
-    model,
-    target,
-    dialect,
-    (name) => metricsReadBy(model, name),
+  const { types, ...checked } = checkExpression(tree, model, target, (name) =>
+    metricsReadBy(model, name),
   );
   const { references } = checked;
   const diagnostics = [...syntaxDiagnostics, ...checked.diagnostics];
@@ -227,8 +206,7 @@ const analyze = (
     tokens,
     tree,
     diagnostics,
-    formatted:
-      syntaxDiagnostics.length === 0 ? formatExpression(tree, dialect) : null,
+    formatted: syntaxDiagnostics.length === 0 ? formatExpression(tree) : null,
     lowered: diagnostics.length === 0 ? lower() : null,
   };
 };
@@ -247,7 +225,6 @@ const analyzeMetric = (
           metric.expression,
           model,
           { kind: "metric", self: name },
-          metric.dialect ?? "formula",
           (read) => analyzeMetric(model, read),
         )
       : null;
@@ -262,32 +239,8 @@ export const analyzeExpression = (
   text: string,
   model: ExpressionModel,
   target: ExpressionTarget,
-  dialect: ExpressionDialect = "formula",
 ): ExpressionAnalysis =>
-  analyze(text, model, target, dialect, (name) => analyzeMetric(model, name));
-
-/** A text written in one style, as the other style writes it. Null where the text does not parse. */
-export const convertExpressionText = (
-  text: string,
-  model: ExpressionModel,
-  target: ExpressionTarget,
-  from: ExpressionDialect,
-  to: ExpressionDialect,
-): string | null => {
-  const { tree, formatted, overTokens } = analyzeExpression(
-    text,
-    model,
-    target,
-    from,
-  );
-  if (tree === null || formatted === null) {
-    return null;
-  }
-  if (from === to) {
-    return formatted;
-  }
-  return formatExpression(convertExpression(tree, overTokens, to), to);
-};
+  analyze(text, model, target, (name) => analyzeMetric(model, name));
 
 const valueCache: MetricCache<number | null> = new WeakMap();
 
@@ -339,25 +292,21 @@ export const staleMetricCodes = (
     ...names,
     metrics: read.map(({ metric, expression }) => ({
       name: metric.id,
-      expression: expression?.text ?? null,
-      ...(expression ? { dialect: expression.dialect } : {}),
+      expression,
     })),
   };
   return read.flatMap(({ metric, expression }) => {
     if (expression === null) {
       return [];
     }
-    const { lowered } = analyzeExpression(
-      expression.text,
-      model,
-      { kind: "metric", self: metric.id },
-      expression.dialect,
-    );
+    const { lowered } = analyzeExpression(expression, model, {
+      kind: "metric",
+      self: metric.id,
+    });
     const code = writeMetricExpression(
-      expression.text,
+      expression,
       lowered?.kind === "metric" ? lowered.body : null,
       metric.code,
-      expression.dialect,
     );
     return code === metric.code ? [] : [{ id: metric.id, code }];
   });
@@ -373,15 +322,11 @@ export const metricCodesAfterEdit = (
   metrics: readonly { id: string; code: string }[],
   metricId: string,
   text: string,
-  dialect: ExpressionDialect,
   names: Pick<ExpressionModel, "places" | "parameters">,
 ): { id: string; code: string }[] => {
   const written = metrics.map((entry) =>
     entry.id === metricId
-      ? {
-          ...entry,
-          code: writeMetricExpression(text, null, entry.code, dialect),
-        }
+      ? { ...entry, code: writeMetricExpression(text, null, entry.code) }
       : entry,
   );
   const stale = staleMetricCodes(written, names);

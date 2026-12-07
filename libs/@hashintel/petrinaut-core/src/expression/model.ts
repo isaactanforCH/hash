@@ -1,5 +1,3 @@
-import type { ExpressionDialect } from "./syntax";
-
 /** One token, as the values of its attributes by their names. */
 export type TokenValues = Readonly<Record<string, number | boolean>>;
 
@@ -22,16 +20,8 @@ export type ExpressionModel = {
     count?: number | null;
   }[];
   parameters: readonly { variableName: string; value?: number | null }[];
-  /**
-   * Every metric of the model. `expression` is null for one written in
-   * TypeScript, and `dialect` is how the expression is written: `formula`
-   * where it is not said.
-   */
-  metrics: readonly {
-    name: string;
-    expression: string | null;
-    dialect?: ExpressionDialect;
-  }[];
+  /** Every metric of the model. `expression` is null for one written in TypeScript. */
+  metrics: readonly { name: string; expression: string | null }[];
 };
 
 /**

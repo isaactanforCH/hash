@@ -9,9 +9,7 @@ import { useState } from "react";
 import { css } from "@hashintel/ds-helpers/css";
 import {
   analyzeExpression,
-  convertExpressionText,
   valuesOfModel,
-  type ExpressionDialect,
   type ExpressionModel,
   type ExpressionNode,
   type ExpressionTarget,
@@ -163,7 +161,7 @@ const labelOf = (node: ExpressionNode): string => {
     case "binary":
       return node.operator;
     case "call":
-      return node.method ? `.${node.callee}` : node.callee;
+      return node.callee;
     case "access":
     case "path":
       return `.${node.attribute}`;
@@ -236,21 +234,13 @@ const traceOf = (
 export const ExpressionPlayground: React.FC<{
   kind: ExpressionTarget["kind"];
   preset: PlaygroundPreset;
-  /** How the expression is written. A formula where it is not said. */
-  dialect?: ExpressionDialect;
   readOnly?: boolean;
   /**
    * Who writes the expression from a request in words. Claude, with the key
    * typed on the left, where it is not given.
    */
   assistant?: ExpressionAssistant;
-}> = ({
-  kind,
-  preset,
-  dialect = "formula",
-  readOnly = false,
-  assistant: givenAssistant,
-}) => {
+}> = ({ kind, preset, readOnly = false, assistant: givenAssistant }) => {
   const [apiKey, setApiKey] = useState(readStoredKey);
   const { model } = preset;
   const [text, setText] = useState(preset.expression);
@@ -264,21 +254,7 @@ export const ExpressionPlayground: React.FC<{
     kind === "metric"
       ? { kind: "metric", self: preset.self }
       : { kind: "constraint" };
-  const { tree, formatted, lowered } = analyzeExpression(
-    text,
-    model,
-    target,
-    dialect,
-  );
-  const otherDialect: ExpressionDialect =
-    dialect === "formula" ? "fluent" : "formula";
-  const inOtherStyle = convertExpressionText(
-    text,
-    model,
-    target,
-    dialect,
-    otherDialect,
-  );
+  const { tree, formatted, lowered } = analyzeExpression(text, model, target);
   const run = kind === "constraint" ? preset.simulate?.(model) : undefined;
 
   return (
@@ -332,7 +308,6 @@ export const ExpressionPlayground: React.FC<{
           onChange={setText}
           model={model}
           target={target}
-          dialect={dialect}
           valueContext="the counts on the left"
           run={
             run
@@ -346,12 +321,6 @@ export const ExpressionPlayground: React.FC<{
           <span className={headingStyle}>What the text becomes</span>
           <span className={mutedStyle}>Formatted, as the field leaves it</span>
           <pre className={codeStyle}>{formatted ?? "–"}</pre>
-          <span className={mutedStyle}>
-            {otherDialect === "fluent"
-              ? "The same in the fluent style"
-              : "The same as a formula"}
-          </span>
-          <pre className={codeStyle}>{inOtherStyle ?? "–"}</pre>
           {lowered?.kind === "metric" ? (
             <>
               <span className={mutedStyle}>

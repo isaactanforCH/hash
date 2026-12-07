@@ -70,9 +70,6 @@ vi.mock("../../../../../expression-editor/expression-editor", () => ({
     />
   ),
 }));
-vi.mock("../../../../../expression-editor/expression-field", () => ({
-  ExpressionFieldSwitches: () => null,
-}));
 
 vi.mock("@hashintel/ds-components", async (importOriginal) => {
   const actual =

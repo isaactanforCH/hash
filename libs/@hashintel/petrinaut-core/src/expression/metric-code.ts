@@ -4,48 +4,30 @@
  */
 import { DEFAULT_METRIC_CODE } from "../actions/default-codes";
 
-import type { ExpressionDialect } from "./syntax";
-
-const markers: Record<ExpressionDialect, string> = {
-  formula: "// expression: ",
-  fluent: "// expression (fluent): ",
-};
+const marker = "// expression: ";
 const bodyOfNothing = "return 0;";
 /** Every character that ends a `//` comment in TypeScript. */
 const lineTerminator = /\r\n|[\n\r\u2028\u2029]/u;
 
-/** How the first line of a metric's code says its expression is written, if it holds one. */
-const dialectOf = (lines: readonly string[]): ExpressionDialect | null =>
-  (Object.keys(markers) as ExpressionDialect[]).find((dialect) =>
-    lines[0]?.startsWith(markers[dialect]),
-  ) ?? null;
-
 /** How many lines at the top of a metric's code hold its expression. */
-const expressionLines = (lines: readonly string[], marker: string): number => {
+const expressionLines = (lines: readonly string[]): number => {
   const end = lines.findIndex((line) => !line.startsWith(marker));
   return end === -1 ? lines.length : end;
 };
 
 /**
- * The expression a metric's code holds in its first lines, with how it is
- * written, or null for code written by hand.
+ * The expression a metric's code holds in its first lines, or null for code
+ * written by hand.
  */
-export const readMetricExpression = (
-  code: string,
-): { text: string; dialect: ExpressionDialect } | null => {
+export const readMetricExpression = (code: string): string | null => {
   const lines = code.split("\n");
-  const dialect = dialectOf(lines);
-  if (dialect === null) {
-    return null;
-  }
-  const marker = markers[dialect];
-  return {
-    text: lines
-      .slice(0, expressionLines(lines, marker))
-      .map((line) => line.slice(marker.length))
-      .join("\n"),
-    dialect,
-  };
+  const held = expressionLines(lines);
+  return held === 0
+    ? null
+    : lines
+        .slice(0, held)
+        .map((line) => line.slice(marker.length))
+        .join("\n");
 };
 
 /**
@@ -58,18 +40,13 @@ export const writeMetricExpression = (
   text: string,
   body: string | null,
   previousCode: string,
-  dialect: ExpressionDialect = "formula",
 ): string => {
   const previousLines = previousCode.split("\n");
-  const previousDialect = dialectOf(previousLines);
+  const held = expressionLines(previousLines);
   const previousBody =
-    previousDialect === null
-      ? bodyOfNothing
-      : previousLines
-          .slice(expressionLines(previousLines, markers[previousDialect]))
-          .join("\n");
+    held === 0 ? bodyOfNothing : previousLines.slice(held).join("\n");
   return [
-    ...text.split(lineTerminator).map((line) => `${markers[dialect]}${line}`),
+    ...text.split(lineTerminator).map((line) => `${marker}${line}`),
     body ?? previousBody,
   ].join("\n");
 };

@@ -2,8 +2,6 @@
  * The functions of the expression language, as one table: checking,
  * completion, the argument hint and lowering all read it.
  */
-import type { ExpressionDialect } from "./syntax";
-
 /**
  * What an expression is at one instant: one number, one condition, or a
  * list of tokens. A place is the list of its tokens.
@@ -21,11 +19,10 @@ export type FunctionParameter = {
   literal?: boolean;
   /**
    * Computed once per token of the list before it, where an attribute of
-   * that token is read as `.name`. The fluent style also takes a function
-   * that names the token.
+   * that token is read as `.name`.
    */
   perToken?: boolean;
-  /** Also reads the result so far, as `acc`, or as the first name of a function. */
+  /** Also reads the result so far, as `acc`. */
   accumulator?: boolean;
   choices?: readonly string[];
 };
@@ -55,10 +52,7 @@ export type ExpressionFunction = {
   optionalInOrder?: boolean;
   /** After the required ones, any number of times. */
   rest?: FunctionParameter;
-  /**
-   * The form that works on a list of tokens: what follows the list. The
-   * fluent style writes this form as a method of the list.
-   */
+  /** The form that works on a list of tokens: what follows the list. */
   overTokens?: {
     required: readonly FunctionParameter[];
     optional?: readonly FunctionParameter[];
@@ -301,10 +295,6 @@ export const functionNamed = (name: string): ExpressionFunction | undefined =>
 export const isListOnly = (entry: ExpressionFunction): boolean =>
   entry.required.length === 0 && entry.overTokens !== undefined;
 
-/** The functions the fluent style writes as methods of a list. */
-export const listFunctions: readonly ExpressionFunction[] =
-  expressionFunctions.filter((entry) => entry.overTokens !== undefined);
-
 /**
  * The parameters a call is checked against. `overTokens` is the form that
  * takes a list of tokens first.
@@ -342,31 +332,17 @@ export const parameterAt = (
 /** The name the result so far has inside a REDUCE. */
 export const accumulatorWord = "acc";
 
-/** A function's name as a text of the style writes it. */
-export const writeFunctionName = (
-  name: string,
-  dialect: ExpressionDialect,
-): string => (dialect === "fluent" ? name.toLowerCase() : name);
-
-/**
- * A function as its hint writes it: `ALWAYS(condition, [from, to])`, and
- * for the form on a list in the fluent style `tokens.sum(value)`.
- */
+/** A function as its hint writes it: `ALWAYS(condition, [from, to])`. */
 export const signatureOf = (
   entry: ExpressionFunction,
   overTokens = false,
-  dialect: ExpressionDialect = "formula",
 ): string => {
   const { required, optional, rest } = parametersOf(entry, overTokens);
-  const asMethod = overTokens && dialect === "fluent";
-  const names = (asMethod ? required.slice(1) : required).map(
-    (parameter) => parameter.name,
-  );
+  const names = required.map((parameter) => parameter.name);
   if (rest) {
     names.push("…");
   } else if (optional.length > 0) {
     names.push(`[${optional.map((parameter) => parameter.name).join(", ")}]`);
   }
-  const written = `${writeFunctionName(entry.name, dialect)}(${names.join(", ")})`;
-  return asMethod ? `${tokens.name}.${written}` : written;
+  return `${entry.name}(${names.join(", ")})`;
 };

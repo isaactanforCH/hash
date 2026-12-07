@@ -35,23 +35,11 @@ import {
 } from "./state";
 import { theme } from "./theme";
 
-import type {
-  ExpressionDialect,
-  ExpressionTarget,
-} from "@hashintel/petrinaut-core";
+import type { ExpressionTarget } from "@hashintel/petrinaut-core";
 
-const placeholders: Record<
-  ExpressionDialect,
-  Record<ExpressionTarget["kind"], string>
-> = {
-  formula: {
-    metric: "RATIO(Infected, Susceptible + Infected)",
-    constraint: "ALWAYS(Infected < 500, 0, 100)",
-  },
-  fluent: {
-    metric: "ratio(Queue.filter(.wait > 10), Queue)",
-    constraint: "always(Infected < 500, 0, 100)",
-  },
+const placeholders: Record<ExpressionTarget["kind"], string> = {
+  metric: "RATIO(Infected, Susceptible + Infected)",
+  constraint: "ALWAYS(Infected < 500, 0, 100)",
 };
 
 /**
@@ -116,7 +104,7 @@ export const expressionExtensions = ({
     ...historyKeymap,
     ...defaultKeymap,
   ]),
-  placeholder(placeholders[context.dialect][context.target.kind]),
+  placeholder(placeholders[context.target.kind]),
   EditorState.readOnly.of(readOnly),
   EditorView.editable.of(!readOnly),
   EditorView.contentAttributes.of((view) => ({

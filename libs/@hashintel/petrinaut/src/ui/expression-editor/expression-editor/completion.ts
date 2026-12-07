@@ -7,17 +7,14 @@ import { showTooltip, type EditorView, type Tooltip } from "@codemirror/view";
 import {
   expressionFunctions,
   functionNamed,
-  listFunctions,
   parameterAt,
   parametersOf,
   signatureOf,
   valuesOfModel,
   walkExpression,
-  writeFunctionName,
   writeName,
   type CallNode,
   type ExpressionAnalysis,
-  type ExpressionDialect,
   type ExpressionFunction,
 } from "@hashintel/petrinaut-core";
 
@@ -36,10 +33,7 @@ import type {
   CompletionResult,
 } from "@codemirror/autocomplete";
 
-/**
- * The call the caret is in the arguments of, innermost, with the parameter
- * the caret is on: a method's first parameter is the list before its dot.
- */
+/** The call the caret is in the arguments of, innermost, with the parameter the caret is on. */
 const callAround = (
   analysis: ExpressionAnalysis,
   position: number,
@@ -64,9 +58,7 @@ const callAround = (
   }
   return {
     call,
-    argument:
-      call.separators.filter((comma) => comma < position).length +
-      (call.method ? 1 : 0),
+    argument: call.separators.filter((comma) => comma < position).length,
     overTokens: analysis.overTokens.includes(call.calleeSpan.from),
   };
 };
@@ -80,7 +72,6 @@ const hintDom = (
   argument: number,
   /** Whether the call is the form on a list of tokens. */
   overTokens: boolean,
-  dialect: ExpressionDialect,
   /** Whether the hint is its signature alone, on one line. */
   compact: boolean,
 ): HTMLElement => {
@@ -91,7 +82,6 @@ const hintDom = (
   const signature = document.createElement("div");
   signature.className = "cm-expression-hint-signature";
   const { required, optional, rest } = parametersOf(entry, overTokens);
-  const asMethod = overTokens && dialect === "fluent";
   const names = [
     ...required.map((parameter) => parameter.name),
     ...(rest ? ["…"] : []),
@@ -99,21 +89,14 @@ const hintDom = (
   ];
   // Past the required ones every argument goes to the rest parameter.
   const active = rest ? Math.min(argument, names.length - 1) : argument;
-  const name = writeFunctionName(entry.name, dialect);
+  signature.append(`${entry.name}(`);
   names.forEach((written, index) => {
     const parameter = document.createElement("span");
     parameter.textContent = written;
     if (index === active) {
       parameter.className = "cm-expression-hint-active";
     }
-    if (index === 0) {
-      // The list a method is called on stands before its name.
-      signature.append(
-        ...(asMethod ? [parameter, `.${name}(`] : [`${name}(`, parameter]),
-      );
-      return;
-    }
-    signature.append(index === 1 && asMethod ? "" : ", ", parameter);
+    signature.append(index === 0 ? "" : ", ", parameter);
   });
   signature.append(")");
   dom.append(signature);
@@ -135,14 +118,7 @@ const hintDom = (
  * list is open: the line above the text is then the only room it takes.
  */
 export const argumentHint = showTooltip.compute(
-  [
-    analysisField,
-    contextField,
-    focusedField,
-    typingField,
-    listOpenField,
-    "selection",
-  ],
+  [analysisField, focusedField, typingField, listOpenField, "selection"],
   (state): Tooltip | null => {
     const { main } = state.selection;
     if (!state.field(focusedField) || !main.empty) {
@@ -153,7 +129,6 @@ export const argumentHint = showTooltip.compute(
     if (!around || !entry) {
       return null;
     }
-    const { dialect } = state.field(contextField);
     const compact =
       state.field(typingField) !== null || state.field(listOpenField);
     return {
@@ -161,13 +136,7 @@ export const argumentHint = showTooltip.compute(
       above: true,
       arrow: false,
       create: (view) => ({
-        dom: hintDom(
-          entry,
-          around.argument,
-          around.overTokens,
-          dialect,
-          compact,
-        ),
+        dom: hintDom(entry, around.argument, around.overTokens, compact),
         // Above, the hint stands on the line of the call. Where there is no
         // room for that it goes under the field and the row below it, which
         // says what the text gives and stays readable.
@@ -191,15 +160,14 @@ export const argumentHint = showTooltip.compute(
 
 /**
  * A call, completed with its parentheses and the caret after the opening
- * one. `rest` is what is written after the first argument. Where a
- * parenthesis already follows, only the name is written.
+ * one. Where a parenthesis already follows, only the name is written.
  */
 const applyCall =
-  (name: string, rest = "") =>
+  (name: string) =>
   (view: EditorView, _completion: Completion, from: number, to: number) => {
     const opens = view.state.sliceDoc(to, to + 1) === "(";
     view.dispatch({
-      changes: { from, to, insert: opens ? name : `${name}(${rest})` },
+      changes: { from, to, insert: opens ? name : `${name}()` },
       selection: { anchor: from + name.length + 1 },
       userEvent: "input.complete",
     });
@@ -257,13 +225,12 @@ export const completeNames = (
 ): CompletionResult | null => {
   const word = context.matchBefore(/[A-Za-z_]\w*/u);
   const typed = word?.text ?? "";
-  const { model, target, dialect } = context.state.field(contextField);
+  const { model, target } = context.state.field(contextField);
   const analysis = context.state.field(analysisField);
   const from = word?.from ?? context.pos;
-  const fluent = dialect === "fluent";
   const attributesOf = (
     place: string | null,
-    /** What stands before the name where the attribute is written whole: `.` or `token.`. */
+    /** What stands before the name where the attribute is written whole: `.`. */
     prefix = "",
   ): Completion[] =>
     (
@@ -298,26 +265,7 @@ export const completeNames = (
       info: "How many tokens the list holds.",
       section: { name: "Of the list", rank: 0 },
     };
-    const methods = listFunctions.map((entry): Completion => {
-      const name = entry.name.toLowerCase();
-      // The arguments after the first are values to change, and the caret
-      // goes where what the method computes per token is written.
-      const rest = (entry.overTokens?.required ?? [])
-        .slice(1)
-        .map((parameter) => `, ${parameter.name === "share" ? "0.9" : "0"}`)
-        .join("");
-      return {
-        label: name,
-        apply: applyCall(name, rest),
-        type: "function tokens",
-        detail: signatureOf(entry, true, dialect).slice(
-          `tokens.${entry.name}`.length,
-        ),
-        info: entry.overTokensDescription ?? entry.description,
-        section: { name: "Methods", rank: 1 },
-      };
-    });
-    return matching(from, fluent ? [count, ...methods] : [count], typed);
+    return matching(from, [count], typed);
   }
   // An argument that takes one of a few words lists those words.
   const around = callAround(analysis, context.pos);
@@ -407,19 +355,16 @@ export const completeNames = (
       })),
     ...expressionFunctions
       .filter(
-        (candidate) =>
-          (target.kind === "constraint" || !candidate.temporal) &&
-          // What works on a list only is a method of it in the fluent style.
-          !(fluent && candidate.required.length === 0),
+        (candidate) => target.kind === "constraint" || !candidate.temporal,
       )
       .map((candidate): Completion => {
-        const name = writeFunctionName(candidate.name, dialect);
+        const { name } = candidate;
         const listOnly = candidate.required.length === 0;
         return {
           label: name,
           apply: applyCall(name),
           type: `function ${candidate.group}`,
-          detail: signatureOf(candidate, listOnly, dialect).slice(name.length),
+          detail: signatureOf(candidate, listOnly).slice(name.length),
           info: candidate.description,
           section: { name: "Functions", rank: 4 },
         };

@@ -5,7 +5,7 @@ import { walkExpression, writeName } from "./syntax";
 import { tokenizeExpression } from "./tokenize";
 
 import type { ExpressionModel, ExpressionTarget } from "./model";
-import type { ExpressionDialect, Span } from "./syntax";
+import type { Span } from "./syntax";
 
 /** The names that change: each key is the name a text reads by before the change. */
 export type ExpressionRenames = {
@@ -27,23 +27,13 @@ export const renameInExpression = (
   text: string,
   model: ExpressionModel,
   target: ExpressionTarget,
-  dialect: ExpressionDialect,
   renames: ExpressionRenames,
 ): { text: string; count: number } => {
-  const { tree } = parseExpression(
-    tokenizeExpression(text),
-    text.length,
-    dialect,
-  );
+  const { tree } = parseExpression(tokenizeExpression(text), text.length);
   if (tree === null) {
     return { text, count: 0 };
   }
-  const { references, memberScopes } = checkExpression(
-    tree,
-    model,
-    target,
-    dialect,
-  );
+  const { references, memberScopes } = checkExpression(tree, model, target);
   const edits: (Span & { written: string })[] = [];
   for (const { name, from, to, target: resolved } of references) {
     const renamed =

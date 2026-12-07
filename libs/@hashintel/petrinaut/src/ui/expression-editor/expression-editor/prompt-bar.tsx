@@ -5,7 +5,6 @@ import { css } from "@hashintel/ds-helpers/css";
 import {
   assistExpression,
   canAssist,
-  type ExpressionDialect,
   type ExpressionModel,
   type ExpressionTarget,
 } from "@hashintel/petrinaut-core";
@@ -131,10 +130,9 @@ export const PromptBar: React.FC<{
   current: string;
   model: ExpressionModel;
   target: ExpressionTarget;
-  dialect: ExpressionDialect;
   onWritten: (expression: string) => void;
   onClose: () => void;
-}> = ({ assistant, current, model, target, dialect, onWritten, onClose }) => {
+}> = ({ assistant, current, model, target, onWritten, onClose }) => {
   const [request, setRequest] = useState("");
   const [requestState, setRequestState] = useState<RequestState>({
     kind: "idle",
@@ -150,12 +148,10 @@ export const PromptBar: React.FC<{
   }, []);
 
   const hasCurrent = current.trim() !== "";
-  const fixable = canAssist("", current, model, target, dialect);
+  const fixable = canAssist("", current, model, target);
   const writing = requestState.kind === "writing";
   const askable =
-    assistant.ready &&
-    !writing &&
-    canAssist(request, current, model, target, dialect);
+    assistant.ready && !writing && canAssist(request, current, model, target);
 
   const stop = () => {
     controllerRef.current?.abort();
@@ -179,7 +175,6 @@ export const PromptBar: React.FC<{
         current,
         model,
         target,
-        dialect,
         call: assistant.call,
         signal: controller.signal,
         onAttempt: (attempt, attempts) => {

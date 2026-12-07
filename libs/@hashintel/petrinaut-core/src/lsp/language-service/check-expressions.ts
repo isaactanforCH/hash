@@ -62,34 +62,29 @@ export const checkMetric = (
       diagnostics: compileErrors.map(toTsDiagnostic),
     };
   }
-  const { diagnostics } = analyzeExpression(
-    kept.text,
-    model,
-    { kind: "metric", self: metric.id },
-    kept.dialect,
-  );
+  const { diagnostics } = analyzeExpression(kept, model, {
+    kind: "metric",
+    self: metric.id,
+  });
   if (diagnostics.length > 0) {
-    return { content: kept.text, diagnostics: diagnostics.map(ofExpression) };
+    return { content: kept, diagnostics: diagnostics.map(ofExpression) };
   }
   const [first] = compileErrors;
   return {
-    content: kept.text,
+    content: kept,
     diagnostics: first
-      ? [diagnosticAt(0, Math.max(kept.text.length, 1), first.message)]
+      ? [diagnosticAt(0, Math.max(kept.length, 1), first.message)]
       : [],
   };
 };
 
 /** What does not check in a constraint. One with no text yet reports nothing. */
 export const checkConstraint = (
-  constraint: Pick<ModelConstraint, "expression" | "dialect">,
+  constraint: Pick<ModelConstraint, "expression">,
   model: ExpressionModel,
 ): CheckedText => ({
   content: constraint.expression,
-  diagnostics: analyzeExpression(
-    constraint.expression,
-    model,
-    { kind: "constraint" },
-    constraint.dialect ?? "formula",
-  ).diagnostics.map(ofExpression),
+  diagnostics: analyzeExpression(constraint.expression, model, {
+    kind: "constraint",
+  }).diagnostics.map(ofExpression),
 });

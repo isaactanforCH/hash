@@ -940,13 +940,11 @@ export type {
 
 export {
   analyzeExpression,
-  convertExpressionText,
   evaluateBindings,
   evaluateExpression,
   expressionFunctions,
   functionNamed,
   isTypeScriptMetric,
-  listFunctions,
   metricCodesAfterEdit,
   parameterAt,
   parametersOf,
@@ -955,7 +953,6 @@ export {
   staleMetricCodes,
   valuesOfModel,
   walkExpression,
-  writeFunctionName,
   writeMetricExpression,
   writeName,
 } from "./expression/expression";
@@ -963,7 +960,6 @@ export type {
   CallNode,
   ExpressionAnalysis,
   ExpressionDiagnostic,
-  ExpressionDialect,
   ExpressionFunction,
   ExpressionModel,
   ExpressionNode,

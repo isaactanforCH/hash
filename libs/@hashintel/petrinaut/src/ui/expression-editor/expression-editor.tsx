@@ -20,7 +20,6 @@ import { setContext } from "./expression-editor/state";
 import type { ExpressionAssistant } from "./expression-editor/assistant";
 import type {
   ExpressionDiagnostic,
-  ExpressionDialect,
   ExpressionModel,
   ExpressionTarget,
 } from "@hashintel/petrinaut-core";
@@ -51,11 +50,6 @@ export const ExpressionEditor: React.FC<{
   /** The names the expression may use, each with the value it has now. */
   model: ExpressionModel;
   target: ExpressionTarget;
-  /**
-   * How the text is written: functions before their arguments, or what
-   * works on a list as a method of it. A formula where it is not said.
-   */
-  dialect?: ExpressionDialect;
   /** What the model's values are, as the result row words it: "the initial marking". */
   valueContext: string;
   /** A run to judge a constraint on. Without one, a constraint that reads a run is only checked. */
@@ -73,7 +67,6 @@ export const ExpressionEditor: React.FC<{
   onChange,
   model,
   target,
-  dialect = "formula",
   valueContext,
   run,
   readOnly = false,
@@ -95,8 +88,8 @@ export const ExpressionEditor: React.FC<{
   const prompting = assists && promptRequested;
 
   // CodeMirror is the external system here: the view is made once per
-  // mount, label, read-only state, style and kind of target, and told of
-  // the props that change after it.
+  // mount, label, read-only state and kind of target, and told of the props
+  // that change after it.
   useEffect(() => {
     onChangeRef.current = onChange;
   });
@@ -111,7 +104,7 @@ export const ExpressionEditor: React.FC<{
       state: EditorState.create({
         doc: value,
         extensions: expressionExtensions({
-          context: { model, target, dialect },
+          context: { model, target },
           readOnly,
           label,
           describedBy: rowId,
@@ -132,7 +125,7 @@ export const ExpressionEditor: React.FC<{
     // The view is created for a mount; `value`, `model` and `target` reach
     // it below.
     // oxlint-disable-next-line react/exhaustive-deps
-  }, [readOnly, label, rowId, targetKind, dialect]);
+  }, [readOnly, label, rowId, targetKind]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -150,10 +143,8 @@ export const ExpressionEditor: React.FC<{
   }, [value]);
 
   useEffect(() => {
-    viewRef.current?.dispatch({
-      effects: setContext.of({ model, target, dialect }),
-    });
-  }, [model, target, dialect]);
+    viewRef.current?.dispatch({ effects: setContext.of({ model, target }) });
+  }, [model, target]);
 
   const applyFix = (diagnostic: ExpressionDiagnostic) => {
     const view = viewRef.current;
@@ -220,7 +211,6 @@ export const ExpressionEditor: React.FC<{
             current={value}
             model={model}
             target={target}
-            dialect={dialect}
             onWritten={applyWritten}
             onClose={showText}
           />
@@ -233,7 +223,6 @@ export const ExpressionEditor: React.FC<{
             text: value,
             model,
             target,
-            dialect,
             valueContext,
             run,
             // A field that is left is judged at once: only writing waits.

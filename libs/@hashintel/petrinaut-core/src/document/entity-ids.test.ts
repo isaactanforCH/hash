@@ -548,7 +548,7 @@ describe("a rename in the expressions of the document", () => {
   const expressionOf = (document: SDCPN, metricId: string) =>
     readMetricExpression(
       document.metrics?.find(({ id }) => id === metricId)?.code ?? "",
-    )?.text;
+    );
   /** No body is left that its expression does not lower to. */
   const expectBodiesToFollow = (document: SDCPN) =>
     expect(
@@ -576,8 +576,7 @@ describe("a rename in the expressions of the document", () => {
       { id: "ShortQueue", expression: "Queue.count <= 10 AND Waiting < 5" },
       {
         id: "LightLoad",
-        expression: "Queue.sum(.wait) < 100",
-        dialect: "fluent",
+        expression: "SUM(Queue, .wait) < 100",
       },
     ],
   });
@@ -610,8 +609,7 @@ describe("a rename in the expressions of the document", () => {
       { id: "ShortQueue", expression: "Line.count <= 10 AND Waiting < 5" },
       {
         id: "LightLoad",
-        expression: "Line.sum(.wait) < 100",
-        dialect: "fluent",
+        expression: "SUM(Line, .wait) < 100",
       },
     ]);
     expectBodiesToFollow(sdcpn);
@@ -632,7 +630,7 @@ describe("a rename in the expressions of the document", () => {
     expect(expressionOf(sdcpn, "Pressure")).toBe(
       "let wait = Waiting in wait + Longest",
     );
-    expect(sdcpn.constraints![1]!.expression).toBe("Queue.sum(.delay) < 100");
+    expect(sdcpn.constraints![1]!.expression).toBe("SUM(Queue, .delay) < 100");
     expectBodiesToFollow(sdcpn);
   });
 

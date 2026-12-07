@@ -8,7 +8,7 @@
  * drawer checks it.
  */
 import { useStore } from "@tanstack/react-form";
-import { use, useState } from "react";
+import { use } from "react";
 
 import { Button, Drawer } from "@hashintel/ds-components";
 import {
@@ -19,7 +19,6 @@ import {
   metricSchema,
   readMetricExpression,
   staleMetricCodes,
-  type ExpressionDialect,
   type ExpressionTarget,
   type Metric,
 } from "@hashintel/petrinaut-core";
@@ -29,7 +28,6 @@ import { usePetrinautInstance } from "../../../../../../react/document/use-petri
 import { usePetrinautMutations } from "../../../../../../react/editing/use-petrinaut-mutations";
 import { useRenameEntity } from "../../../../../../react/editing/use-rename-entity";
 import { LanguageClientContext } from "../../../../../../react/lsp/context";
-import { metricExpressionTextIn } from "../../../../../expression-editor/metric-expression-text";
 import { useExpressionAssistant } from "../../../../../expression-editor/use-expression-assistant";
 import { useNetExpressionModel } from "../../../../../expression-editor/use-net-expression-model";
 import { DrawerErrorDisplay } from "../shared/drawer-error-display";
@@ -155,9 +153,6 @@ export const MetricDrawer = ({
   const { addMetric, updateMetric, removeMetric } = usePetrinautMutations();
   const { rename, validate } = useRenameEntity();
   const assistant = useExpressionAssistant();
-  const [dialect, setDialect] = useState<ExpressionDialect>(
-    () => readMetricExpression(metric?.code ?? "")?.dialect ?? "formula",
-  );
   const isFrozen = metric ? isTypeScriptMetric(metric.code) : false;
 
   // A metric that exists may keep its id; a new one takes an id nothing has.
@@ -239,10 +234,10 @@ export const MetricDrawer = ({
   const writtenMetrics = [...otherMetrics, { id: writtenId, code }];
   const model = useNetExpressionModel(writtenMetrics);
   const target: ExpressionTarget = { kind: "metric", self: writtenId };
-  const text = metricExpressionTextIn(code, dialect, model, target);
+  const text = readMetricExpression(code) ?? "";
   const expressionError = isFrozen
     ? undefined
-    : analyzeExpression(text, model, target, dialect).diagnostics[0]?.message;
+    : analyzeExpression(text, model, target).diagnostics[0]?.message;
 
   return (
     <Drawer showBackdrop={false} onClose={onClose} swapKey="metric">
@@ -264,17 +259,14 @@ export const MetricDrawer = ({
               ? null
               : {
                   text,
-                  dialect,
                   model,
                   target,
                   assistant,
-                  onDialectChange: setDialect,
                   onTextChange: (next) => {
                     const written = metricCodesAfterEdit(
                       writtenMetrics,
                       writtenId,
                       next,
-                      dialect,
                       model,
                     ).find((update) => update.id === writtenId);
                     if (written) {

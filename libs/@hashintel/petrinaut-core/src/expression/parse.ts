@@ -3,7 +3,6 @@ import {
   type BinaryOperator,
   type CallNode,
   type ExpressionDiagnostic,
-  type ExpressionDialect,
   type ExpressionNode,
   type ExpressionToken,
 } from "./syntax";
@@ -61,7 +60,6 @@ const binaryOperatorOf = (token: ExpressionToken): BinaryOperator | null => {
 export const parseExpression = (
   tokens: readonly ExpressionToken[],
   textLength: number,
-  dialect: ExpressionDialect = "formula",
 ): { tree: ExpressionNode | null; diagnostics: ExpressionDiagnostic[] } => {
   const diagnostics: ExpressionDiagnostic[] = [];
   let index = 0;
@@ -115,17 +113,13 @@ export const parseExpression = (
     return { to: token ? token.from : textLength, closed: false };
   };
 
-  /**
-   * A call, read from its opening parenthesis. `parseInner` reads one
-   * argument. A method is given the list it is called on as its first.
-   */
+  /** A call, read from its opening parenthesis. `parseInner` reads one argument. */
   const parseCall = (
     name: ExpressionToken,
     open: ExpressionToken,
     parseInner: () => ExpressionNode,
-    method?: { receiver: ExpressionNode; dot: number },
   ): CallNode => {
-    const args: ExpressionNode[] = method ? [method.receiver] : [];
+    const args: ExpressionNode[] = [];
     const separators: number[] = [];
     if (peek()?.kind !== "close") {
       args.push(parseInner());
@@ -144,8 +138,7 @@ export const parseExpression = (
       argsFrom: open.to,
       separators,
       closed,
-      ...(method ? { method: { dot: method.dot } } : {}),
-      from: method ? method.receiver.from : name.from,
+      from: name.from,
       to,
     };
   };
@@ -302,28 +295,13 @@ export const parseExpression = (
 
   const parseBinary = (minimum: number): ExpressionNode => {
     let left = parseOperand(parseBinary);
-    // `.name` after an operand, any number of times: `.count`, an attribute,
-    // or a method with its arguments.
+    // `.name` after an operand: the `.count` of a list.
     for (;;) {
       const dot = peek();
       if (dot?.kind !== "operator" || dot.text !== ".") {
         break;
       }
       index += 1;
-      const named = peek();
-      const open = tokens[index + 1];
-      if (
-        dialect === "fluent" &&
-        named?.kind === "name" &&
-        open?.kind === "open"
-      ) {
-        index += 2;
-        left = parseCall(named, open, () => parseBinary(0), {
-          receiver: left,
-          dot: dot.from,
-        });
-        continue;
-      }
       left = {
         kind: "access",
         target: left,

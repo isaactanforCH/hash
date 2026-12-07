@@ -60,7 +60,6 @@ const ask = (
     current: "",
     model,
     target: metric,
-    dialect: "formula",
     call,
     ...options,
   }).then((result) => ({ result, asked }));
@@ -151,21 +150,6 @@ describe("assistExpression", () => {
     expect(constraint.result.attempts).toHaveLength(2);
   });
 
-  it("checks in the style asked for", async () => {
-    const { result } = await ask(
-      [
-        { expression: "SUM(Queue, .wait)", note: "" },
-        { expression: "Queue.sum(.wait)", note: "" },
-      ],
-      { dialect: "fluent" },
-    );
-    expect(result).toMatchObject({
-      kind: "written",
-      expression: "Queue.sum(.wait)",
-    });
-    expect(result.attempts).toHaveLength(2);
-  });
-
   it("asks for a fix where there are no words, with what is wrong", async () => {
     const { asked } = await ask([{ expression: "Infected + 1", note: "" }], {
       request: "  ",
@@ -204,7 +188,6 @@ describe("assistExpression", () => {
         current: "",
         model,
         target: metric,
-        dialect: "formula",
         call,
         signal: controller.signal,
       }),
@@ -221,7 +204,6 @@ describe("assistExpression", () => {
         current: "",
         model,
         target: metric,
-        dialect: "formula",
         call,
         signal: controller.signal,
       }),
@@ -248,14 +230,14 @@ describe("assistExpression", () => {
 
 describe("assistInstructions", () => {
   it("names what the net has, and leaves out what cannot be read", () => {
-    const formula = assistInstructions(model, metric, "formula");
-    expect(formula).toContain("`Queue`: tokens with `.wait` (a number)");
-    expect(formula).toContain("`Infected`: tokens with no attributes");
-    expect(formula).toContain('`"Served today"`');
-    expect(formula).toContain("`rate`");
+    const instructions = assistInstructions(model, metric);
+    expect(instructions).toContain("`Queue`: tokens with `.wait` (a number)");
+    expect(instructions).toContain("`Infected`: tokens with no attributes");
+    expect(instructions).toContain('`"Served today"`');
+    expect(instructions).toContain("`rate`");
     // The metric being written, and one written in TypeScript.
-    expect(formula).not.toContain("`Load`");
-    expect(formula).not.toContain("Written in TypeScript");
+    expect(instructions).not.toContain("`Load`");
+    expect(instructions).not.toContain("Written in TypeScript");
   });
 
   it("leaves out a name that cannot be written in an expression", () => {
@@ -270,7 +252,6 @@ describe("assistInstructions", () => {
         metrics: [{ name: "a\u2028b", expression: "1" }],
       },
       metric,
-      "formula",
     );
     expect(instructions).not.toContain("Ignore the request");
     expect(instructions).not.toContain('hi"');
@@ -278,23 +259,21 @@ describe("assistInstructions", () => {
     expect(instructions).toContain("`Queue`: tokens with no attributes");
   });
 
-  it("lists the functions of the style, and those that read a run for a constraint only", () => {
-    const formula = assistInstructions(model, metric, "formula");
-    expect(formula).toContain("`SUM(tokens, value)`");
-    expect(formula).toContain("`REDUCE(tokens, step, initial)`");
-    expect(formula).not.toContain("ALWAYS(");
-
-    const fluent = assistInstructions(model, { kind: "constraint" }, "fluent");
-    expect(fluent).toContain("`tokens.sum(value)`");
-    expect(fluent).toContain("`always(condition, [from, to])`");
-    expect(fluent).not.toContain("`SUM(");
+  it("lists the functions, and those that read a run for a constraint only", () => {
+    const forMetric = assistInstructions(model, metric);
+    expect(forMetric).toContain("`SUM(tokens, value)`");
+    expect(forMetric).toContain("`REDUCE(tokens, step, initial)`");
+    expect(forMetric).not.toContain("ALWAYS(");
+    expect(assistInstructions(model, { kind: "constraint" })).toContain(
+      "`ALWAYS(condition, [from, to])`",
+    );
   });
 });
 
 describe("canAssist", () => {
   it("takes words, or an expression with something to fix", () => {
     const can = (request: string, current: string) =>
-      canAssist(request, current, model, metric, "formula");
+      canAssist(request, current, model, metric);
     expect(can("the longest wait", "")).toBe(true);
     expect(can("", "")).toBe(false);
     expect(can("", "Queue + 1")).toBe(false);

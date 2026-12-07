@@ -2,11 +2,9 @@ import {
   accumulatorWord,
   expressionFunctions,
   functionNamed,
-  listFunctions,
   parameterAt,
   parametersOf,
   signatureOf,
-  writeFunctionName,
   type ExpressionFunction,
   type ValueType,
 } from "./functions";
@@ -22,7 +20,6 @@ import {
   type AccessNode,
   type CallNode,
   type ExpressionDiagnostic,
-  type ExpressionDialect,
   type ExpressionNode,
   type PathNode,
   type ReferenceNode,
@@ -75,8 +72,7 @@ export type ExpressionType = {
 
 /**
  * Where a name can be written after a dot, and what it is read from: a list
- * has `.count` and its methods, a token has its attributes. The editor
- * completes from it.
+ * has `.count`, a token has its attributes. The editor completes from it.
  */
 export type MemberScope = Span & {
   of: "tokens" | "token";
@@ -181,9 +177,8 @@ const articles: Record<ValueType, string> = {
   tokens: "a list of tokens",
 };
 
-/** How a message names a logical operator, in each style. */
-const logicalInFormula = { and: "AND", or: "OR", "=>": "=>" };
-const logicalInFluent = { and: "&&", or: "||", "=>": "=>" };
+/** How a message names a logical operator. */
+const logicalOperators = { and: "AND", or: "OR", "=>": "=>" };
 
 const unknown: ExpressionType = { type: "unknown", temporal: false };
 const number: ExpressionType = { type: "number", temporal: false };
@@ -211,7 +206,6 @@ export const checkExpression = (
   tree: ExpressionNode,
   model: ExpressionModel,
   target: ExpressionTarget,
-  dialect: ExpressionDialect,
   metricsReadBy?: (name: string) => readonly string[],
 ): {
   references: ResolvedReference[];
@@ -240,7 +234,6 @@ export const checkExpression = (
       .map((metric) => metric.name)
       .filter((name) => name !== self),
   ];
-  const fluent = dialect === "fluent";
 
   const attributesOf = (
     place: string,
@@ -265,15 +258,9 @@ export const checkExpression = (
     });
   };
 
-  /** A function as a text of this style names it: a method has its dot. */
-  const shown = (entry: ExpressionFunction, asMethod: boolean): string =>
-    `${asMethod ? "." : ""}${writeFunctionName(entry.name, dialect)}`;
-
   /** One way to read an attribute of each token of a place, as an example. */
   const exampleOf = (place: string, attribute: string): string =>
-    fluent
-      ? `${writeName(place)}.sum(.${attribute})`
-      : `SUM(${writeName(place)}, .${attribute})`;
+    `SUM(${writeName(place)}, .${attribute})`;
 
   /**
    * Reports a part that is not what its place takes. A list of tokens where
@@ -352,7 +339,7 @@ export const checkExpression = (
         });
         return unknown;
       }
-      const asFunction = writeFunctionName(name.toUpperCase(), dialect);
+      const asFunction = name.toUpperCase();
       error(
         node,
         functionNamed(name)
@@ -432,13 +419,7 @@ export const checkExpression = (
     if (node.attribute === "count") {
       return number;
     }
-    const method = functionNamed(node.attribute);
-    if (fluent && method?.overTokens) {
-      error(
-        node.attributeSpan,
-        `${shown(method, true)} is a method: write ${signatureOf(method, true, dialect).replace(/^tokens/u, "")}.`,
-      );
-    } else if (
+    if (
       found.place !== undefined &&
       attributesOf(found.place).has(node.attribute)
     ) {
@@ -449,14 +430,9 @@ export const checkExpression = (
     } else {
       error(
         node.attributeSpan,
-        fluent
-          ? `A list of tokens has .count and its methods, and "${node.attribute}" is neither.`
-          : `A list of tokens has .count and nothing else.`,
+        "A list of tokens has .count and nothing else.",
         suggestion(node.attribute === "length" ? "count" : node.attribute, [
           "count",
-          ...(fluent
-            ? listFunctions.map((entry) => entry.name.toLowerCase())
-            : []),
         ]),
       );
     }
@@ -477,7 +453,6 @@ export const checkExpression = (
   ): { found: ExpressionType; readsToken: boolean } => {
     const arg = node.args[index]!;
     const parameter = parameterAt(entry, index, true)!;
-    const owner = shown(entry, node.method !== undefined);
     const place = list.type === "tokens" ? (list.place ?? null) : null;
     const row: Row = {
       place,
@@ -486,11 +461,8 @@ export const checkExpression = (
       read: false,
     };
     // Where the argument can be written, whether or not it is yet.
-    const written = node.method ? index - 1 : index;
-    const from =
-      written === 0 ? node.argsFrom : node.separators[written - 1]! + 1;
-    const to =
-      node.separators[written] ?? (node.closed ? node.to - 1 : node.to);
+    const from = index === 0 ? node.argsFrom : node.separators[index - 1]! + 1;
+    const to = node.separators[index] ?? (node.closed ? node.to - 1 : node.to);
     if (place !== null) {
       rowScopes.push({
         from,
@@ -502,7 +474,7 @@ export const checkExpression = (
     rows.push(row);
     const found = typeOf(arg);
     rows.pop();
-    expectType(arg, found, parameter.type as ValueType, owner);
+    expectType(arg, found, parameter.type as ValueType, entry.name);
     return { found, readsToken: row.read };
   };
 
@@ -510,22 +482,15 @@ export const checkExpression = (
     node: CallNode,
     typeOf: (node: ExpressionNode) => ExpressionType,
   ): ExpressionType => {
-    const asMethod = node.method !== undefined;
     const entry = functionNamed(node.callee);
     const [first, ...others] = node.args;
-    if (!entry || (asMethod && !entry.overTokens)) {
-      const written = writeFunctionName(node.callee, dialect);
+    if (!entry) {
       error(
         node.calleeSpan,
-        asMethod
-          ? `A list of tokens has no method named ${written}.`
-          : `No function named ${written}.`,
+        `No function named ${node.callee}.`,
         suggestion(
           node.callee,
-          (asMethod ? listFunctions : expressionFunctions).map(
-            (candidate) => candidate.name,
-          ),
-          (name) => writeFunctionName(name, dialect),
+          expressionFunctions.map((candidate) => candidate.name),
         ),
       );
       node.args.forEach(typeOf);
@@ -535,7 +500,7 @@ export const checkExpression = (
     const firstType = first ? typeOf(first) : unknown;
     const listOnly = entry.required.length === 0;
     const [second] = others;
-    const owner = shown(entry, asMethod);
+    const owner = entry.name;
     const isList = firstType.type === "tokens" || firstType.type === "unknown";
     const carriesAttributes =
       firstType.place === undefined || attributesOf(firstType.place).size > 0;
@@ -546,18 +511,17 @@ export const checkExpression = (
       entry.overTokens !== undefined &&
       second !== undefined &&
       parameterAt(entry, 1, true)?.perToken === true &&
-      (listOnly || asMethod || firstType.type === "tokens")
+      (listOnly || firstType.type === "tokens")
         ? checkPerToken(node, 1, entry, isList ? firstType : unknown, typeOf)
         : null;
-    // A function of lists only and a method are the form on a list. A
-    // function with both forms is that form where the argument after the
-    // list reads the token: MAX(Queue, .wait) is over the tokens of Queue,
-    // and MAX(Queue, Served) is the larger of two counts. An argument not
-    // written yet is waited for as the value per token.
+    // A function of lists only is the form on a list. A function with both
+    // forms is that form where the argument after the list reads the token:
+    // MAX(Queue, .wait) is over the tokens of Queue, and MAX(Queue, Served)
+    // is the larger of two counts. An argument not written yet is waited
+    // for as the value per token.
     const listForm =
       entry.overTokens !== undefined &&
       (listOnly ||
-        asMethod ||
         (perToken !== null &&
           (perToken.readsToken ||
             (second?.kind === "missing" && carriesAttributes))));
@@ -580,8 +544,8 @@ export const checkExpression = (
       diagnostics.push({
         // A call may yet be given the arguments it lacks.
         severity: given < required.length ? "incomplete" : "error",
-        message: `${owner} is written ${signatureOf(entry, listForm, dialect)}.`,
-        from: asMethod ? node.method!.dot : node.from,
+        message: `${owner} is written ${signatureOf(entry, listForm)}.`,
+        from: node.from,
         to: node.to,
       });
     }
@@ -589,36 +553,13 @@ export const checkExpression = (
     if (listForm && first) {
       if (firstType.type !== "tokens" && firstType.type !== "unknown") {
         error(
-          asMethod ? node.calleeSpan : first,
-          asMethod
-            ? `Only a list of tokens has methods, and this is ${articles[firstType.type]}.`
-            : `${owner} takes a list of tokens first, and this is ${articles[firstType.type]}.`,
+          first,
+          `${owner} takes a list of tokens first, and this is ${articles[firstType.type]}.`,
         );
       } else if (!carriesAttributes) {
         error(
           first,
           `The tokens of "${firstType.place}" carry no attributes: there is nothing to compute from them but how many there are.`,
-        );
-      } else if (fluent && !asMethod && firstType.type === "tokens") {
-        error(
-          node.calleeSpan,
-          `What works on a list is a method of it here: ${signatureOf(entry, true, dialect)}.`,
-        );
-      } else if (
-        !listOnly &&
-        perToken !== null &&
-        !perToken.readsToken &&
-        second?.kind !== "missing"
-      ) {
-        // A method is the form on a list whatever it is given, and the same
-        // text as a function would be a function of numbers.
-        error(
-          second!,
-          `${owner} computes on each token, and this reads none: an attribute of the token is written after a dot, as in .${
-            firstType.place === undefined
-              ? "name"
-              : [...attributesOf(firstType.place).keys()][0]
-          }.`,
         );
       }
     }
@@ -749,7 +690,7 @@ export const checkExpression = (
           expectType(node.operand, operand, "number", "-");
           return number;
         }
-        expectType(node.operand, operand, "boolean", fluent ? "!" : "NOT");
+        expectType(node.operand, operand, "boolean", "NOT");
         return { type: "boolean", temporal: operand.temporal };
       }
       case "binary": {
@@ -757,7 +698,7 @@ export const checkExpression = (
         const left = typeOf(node.left);
         const right = typeOf(node.right);
         if (operator === "and" || operator === "or" || operator === "=>") {
-          const owner = (fluent ? logicalInFluent : logicalInFormula)[operator];
+          const owner = logicalOperators[operator];
           expectType(node.left, left, "boolean", owner);
           expectType(node.right, right, "boolean", owner);
           return {
@@ -787,7 +728,7 @@ export const checkExpression = (
   if (target.kind === "metric" && type.type === "boolean") {
     error(
       tree,
-      `A metric is a number, and this is a condition. ${writeFunctionName("IF", dialect)}(…, 1, 0) makes a number of it.`,
+      "A metric is a number, and this is a condition. IF(…, 1, 0) makes a number of it.",
     );
   }
   if (target.kind === "constraint" && type.type === "number") {

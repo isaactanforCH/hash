@@ -1,13 +1,6 @@
-import { useState } from "react";
-
 import { css } from "@hashintel/ds-helpers/css";
-import {
-  isTypeScriptMetric,
-  readMetricExpression,
-  type ExpressionDialect,
-} from "@hashintel/petrinaut-core";
+import { isTypeScriptMetric } from "@hashintel/petrinaut-core";
 
-import { ExpressionFieldSwitches } from "../../../../../../expression-editor/expression-field";
 import { useMetricPropertiesContext } from "../context";
 import { MetricCodeField } from "./code-field";
 import { MetricExpressionField } from "./expression-field";
@@ -19,16 +12,12 @@ const noteStyle = css({
 });
 
 /**
- * What a metric computes. A metric is written as an expression, in either
- * of its two styles, and opens in the style its text is kept in. One whose
+ * What a metric computes. A metric is written as an expression. One whose
  * code is TypeScript written by hand, from a model saved before, is shown
  * and not edited.
  */
 export const MetricCodeSection: React.FC = () => {
   const { metric } = useMetricPropertiesContext();
-  const [dialect, setDialect] = useState<ExpressionDialect>(
-    () => readMetricExpression(metric.code)?.dialect ?? "formula",
-  );
 
   if (isTypeScriptMetric(metric.code)) {
     return (
@@ -44,15 +33,5 @@ export const MetricCodeSection: React.FC = () => {
     );
   }
 
-  return (
-    <MetricExpressionField
-      dialect={dialect}
-      labelActions={
-        <ExpressionFieldSwitches
-          dialect={dialect}
-          onDialectChange={setDialect}
-        />
-      }
-    />
-  );
+  return <MetricExpressionField />;
 };

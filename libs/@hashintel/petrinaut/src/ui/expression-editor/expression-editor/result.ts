@@ -5,7 +5,6 @@ import {
   analyzeExpression,
   evaluateExpression,
   valuesOfModel,
-  type ExpressionDialect,
   type ExpressionModel,
   type ExpressionTarget,
   type ExpressionTrace,
@@ -33,7 +32,6 @@ export const resultOf = ({
   text,
   model,
   target,
-  dialect,
   valueContext,
   run,
   errorsShown,
@@ -43,14 +41,13 @@ export const resultOf = ({
   text: string;
   model: ExpressionModel;
   target: ExpressionTarget;
-  dialect: ExpressionDialect;
   valueContext: string;
   run: ExpressionRun | undefined;
   errorsShown: boolean;
   typingAt: number | null;
   focused: boolean;
 }): ExpressionResult => {
-  const analysis = analyzeExpression(text, model, target, dialect);
+  const analysis = analyzeExpression(text, model, target);
   const { tree, diagnostics, type, lowered } = analysis;
   if (tree === null) {
     return { kind: "empty", target: target.kind };

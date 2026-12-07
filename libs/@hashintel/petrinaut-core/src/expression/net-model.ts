@@ -96,13 +96,9 @@ export const expressionModelOfNet = (
         value: Number.isFinite(value) ? value : null,
       };
     }),
-    metrics: (net.metrics ?? []).map((metric) => {
-      const kept = readMetricExpression(metric.code);
-      return {
-        name: metric.id,
-        expression: kept?.text ?? null,
-        ...(kept ? { dialect: kept.dialect } : {}),
-      };
-    }),
+    metrics: (net.metrics ?? []).map((metric) => ({
+      name: metric.id,
+      expression: readMetricExpression(metric.code),
+    })),
   };
 };

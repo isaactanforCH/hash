@@ -15,16 +15,14 @@ import {
 import {
   analyzeExpression,
   type ExpressionAnalysis,
-  type ExpressionDialect,
   type ExpressionModel,
   type ExpressionTarget,
 } from "@hashintel/petrinaut-core";
 
-/** What the text is checked against, what it is for, and how it is written. */
+/** What the text is checked against, and what it is for. */
 export type EditorContext = {
   model: ExpressionModel;
   target: ExpressionTarget;
-  dialect: ExpressionDialect;
 };
 
 /** A field that holds the value the last effect of its type set. */
@@ -42,7 +40,6 @@ export const setContext = StateEffect.define<EditorContext>();
 export const contextField = fieldSetBy(setContext, {
   model: { places: [], parameters: [], metrics: [] },
   target: { kind: "metric" },
-  dialect: "formula",
 });
 
 export const setFocused = StateEffect.define<boolean>();
@@ -123,8 +120,8 @@ export const listOpenField = StateField.define<boolean>({
 
 export const analysisField = StateField.define<ExpressionAnalysis>({
   create: (state) => {
-    const { model, target, dialect } = state.field(contextField);
-    return analyzeExpression(state.doc.toString(), model, target, dialect);
+    const { model, target } = state.field(contextField);
+    return analyzeExpression(state.doc.toString(), model, target);
   },
   update: (analysis, transaction) => {
     if (
@@ -133,12 +130,7 @@ export const analysisField = StateField.define<ExpressionAnalysis>({
     ) {
       return analysis;
     }
-    const { model, target, dialect } = transaction.state.field(contextField);
-    return analyzeExpression(
-      transaction.newDoc.toString(),
-      model,
-      target,
-      dialect,
-    );
+    const { model, target } = transaction.state.field(contextField);
+    return analyzeExpression(transaction.newDoc.toString(), model, target);
   },
 });

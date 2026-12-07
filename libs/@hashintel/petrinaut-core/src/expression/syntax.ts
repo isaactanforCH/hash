@@ -1,13 +1,5 @@
 /** The tokens and the tree of an expression. The grammar is in the README. */
 
-/**
- * How an expression is written. `formula` writes a function before its
- * arguments and an attribute of the token at hand as `.name`. `fluent`
- * writes what works on a list as a method of it, given a function of the
- * token. Both are read into the same tree.
- */
-export type ExpressionDialect = "formula" | "fluent";
-
 export type ExpressionToken = {
   kind:
     | "number"
@@ -46,7 +38,6 @@ export type CallNode = Span & {
   /** The name in capitals, whether or not a function has it. */
   callee: string;
   calleeSpan: Span;
-  /** For a method, the list it is called on comes first. */
   args: ExpressionNode[];
   /** Where the arguments start: right after the opening parenthesis. */
   argsFrom: number;
@@ -54,11 +45,6 @@ export type CallNode = Span & {
   separators: number[];
   /** False where the text ends before the closing parenthesis. */
   closed: boolean;
-  /**
-   * Set where the call is written as a method of its first argument,
-   * `list.name(…)`: the position of the dot before the name.
-   */
-  method?: { dot: number };
 };
 
 export type ReferenceNode = Span & { kind: "reference"; name: string };

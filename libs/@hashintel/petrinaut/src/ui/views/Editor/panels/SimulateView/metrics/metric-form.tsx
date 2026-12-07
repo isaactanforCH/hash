@@ -5,14 +5,12 @@ import { css } from "@hashintel/ds-helpers/css";
 import { getMetricDocumentUri } from "@hashintel/petrinaut-core";
 
 import { ExpressionEditor } from "../../../../../expression-editor/expression-editor";
-import { ExpressionFieldSwitches } from "../../../../../expression-editor/expression-field";
 import { CodeEditor } from "../../../../../monaco/code-editor";
 import { Section, SectionList } from "../../../../../shared/section";
 
 import type { ExpressionAssistant } from "../../../../../expression-editor/expression-editor/assistant";
 import type { MetricFormInstance } from "./use-metric-form";
 import type {
-  ExpressionDialect,
   ExpressionModel,
   ExpressionTarget,
 } from "@hashintel/petrinaut-core";
@@ -20,12 +18,10 @@ import type {
 /** The metric of the form as an expression: its text, and what it is written against. */
 export type MetricFormExpression = {
   text: string;
-  dialect: ExpressionDialect;
   model: ExpressionModel;
   target: ExpressionTarget;
   assistant: ExpressionAssistant;
   onTextChange: (text: string) => void;
-  onDialectChange: (dialect: ExpressionDialect) => void;
 };
 
 const codeFieldDescriptionStyle = css({
@@ -105,19 +101,12 @@ export const MetricFormBody = ({
             size="sm"
             className={codeFieldDescriptionStyle}
             description="One number, from the places, parameters and other metrics of the net by their IDs."
-            labelActions={
-              <ExpressionFieldSwitches
-                dialect={expression.dialect}
-                onDialectChange={expression.onDialectChange}
-              />
-            }
           >
             <ExpressionEditor
               label="Metric expression"
               value={expression.text}
               model={expression.model}
               target={expression.target}
-              dialect={expression.dialect}
               valueContext="the initial marking"
               assistant={expression.assistant}
               onChange={expression.onTextChange}

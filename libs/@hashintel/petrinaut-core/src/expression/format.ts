@@ -1,77 +1,42 @@
-import { writeFunctionName } from "./functions";
-import {
-  writeName,
-  type BinaryOperator,
-  type ExpressionDialect,
-  type ExpressionNode,
-} from "./syntax";
+import { writeName, type BinaryOperator, type ExpressionNode } from "./syntax";
 
-/** The operators each style writes otherwise than the tree names them. */
-const spellings: Record<
-  ExpressionDialect,
-  Partial<Record<BinaryOperator, string>>
-> = {
-  formula: { and: "AND", or: "OR" },
-  fluent: { and: "&&", or: "||", "=": "==", "<>": "!=" },
+/** The operators a text writes otherwise than the tree names them. */
+const spellings: Partial<Record<BinaryOperator, string>> = {
+  and: "AND",
+  or: "OR",
 };
 
 /**
  * An expression on one line: one space around an operator, one after a
- * comma. A formula writes functions and the words AND, OR, NOT, TRUE, FALSE
- * in capitals. The fluent style writes them in lower case, with the
- * operators of TypeScript. Parentheses and the order of the text stay as
- * written. The tree must hold no `missing` node.
+ * comma, and functions and the words AND, OR, NOT, TRUE, FALSE in capitals.
+ * Parentheses and the order of the text stay as written. The tree must hold
+ * no `missing` node.
  */
-const formatInline = (
-  tree: ExpressionNode,
-  dialect: ExpressionDialect,
-): string => {
-  const fluent = dialect === "fluent";
-  const format = (node: ExpressionNode) => formatInline(node, dialect);
+const formatInline = (tree: ExpressionNode): string => {
   switch (tree.kind) {
     case "number":
       // A number too large for a double reads as Infinity, which is no number in the text.
       return Number.isFinite(tree.value) ? String(tree.value) : "1e999";
     case "boolean":
-      return fluent ? String(tree.value) : String(tree.value).toUpperCase();
+      return String(tree.value).toUpperCase();
     case "reference":
       return writeName(tree.name);
     case "group":
-      return `(${format(tree.inner)})`;
+      return `(${formatInline(tree.inner)})`;
     case "path":
       return `.${tree.attribute}`;
     case "access":
-      return `${format(tree.target)}.${tree.attribute}`;
+      return `${formatInline(tree.target)}.${tree.attribute}`;
     case "let":
-      return `let ${tree.name} = ${format(tree.value)} in ${format(tree.body)}`;
-    case "unary": {
-      if (tree.operator === "-") {
-        return `-${format(tree.operand)}`;
-      }
-      if (!fluent) {
-        return `NOT ${format(tree.operand)}`;
-      }
-      // `!` takes one operand: anything longer goes in parentheses.
-      const { operand } = tree;
-      return operand.kind === "binary" || operand.kind === "let"
-        ? `!(${format(operand)})`
-        : `!${format(operand)}`;
-    }
-    case "binary": {
-      const written = spellings[dialect][tree.operator] ?? tree.operator;
-      return `${format(tree.left)} ${written} ${format(tree.right)}`;
-    }
-    case "call": {
-      const name = writeFunctionName(tree.callee, dialect);
-      const [receiver, ...rest] = tree.args;
-      if (!tree.method || !receiver) {
-        return `${name}(${tree.args.map(format).join(", ")})`;
-      }
-      // A receiver an operator or a `let` ends nowhere before the dot: it is parenthesized.
-      const bare = !["let", "binary", "unary"].includes(receiver.kind);
-      const list = bare ? format(receiver) : `(${format(receiver)})`;
-      return `${list}.${name}(${rest.map(format).join(", ")})`;
-    }
+      return `let ${tree.name} = ${formatInline(tree.value)} in ${formatInline(tree.body)}`;
+    case "unary":
+      return tree.operator === "-"
+        ? `-${formatInline(tree.operand)}`
+        : `NOT ${formatInline(tree.operand)}`;
+    case "binary":
+      return `${formatInline(tree.left)} ${spellings[tree.operator] ?? tree.operator} ${formatInline(tree.right)}`;
+    case "call":
+      return `${tree.callee}(${tree.args.map(formatInline).join(", ")})`;
     case "missing":
       throw new Error("An expression with a missing operand has no format");
   }
@@ -81,10 +46,7 @@ const formatInline = (
  * An expression as the editor leaves it. Each `let` it opens with takes a
  * line of its own, and the expression that uses them the last one.
  */
-export const formatExpression = (
-  tree: ExpressionNode,
-  dialect: ExpressionDialect = "formula",
-): string =>
+export const formatExpression = (tree: ExpressionNode): string =>
   tree.kind === "let"
-    ? `let ${tree.name} = ${formatInline(tree.value, dialect)} in\n${formatExpression(tree.body, dialect)}`
-    : formatInline(tree, dialect);
+    ? `let ${tree.name} = ${formatInline(tree.value)} in\n${formatExpression(tree.body)}`
+    : formatInline(tree);

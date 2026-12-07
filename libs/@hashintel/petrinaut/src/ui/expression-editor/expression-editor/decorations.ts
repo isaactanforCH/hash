@@ -17,7 +17,6 @@ import {
   valuesOfModel,
   walkExpression,
   type ExpressionDiagnostic,
-  type ExpressionDialect,
   type ExpressionNode,
   type ExpressionValue,
   type ReferenceTarget,
@@ -372,9 +371,11 @@ export const functionNodes = EditorView.decorations.compute(
             ? "tokens"
             : (functionNamed(node.callee)?.group ?? "unknown");
           const bodyTo = node.closed ? node.to - 1 : node.to;
-          const headFrom = node.method ? node.method.dot : node.calleeSpan.from;
           marks.push(
-            nodeMark("head", group, depth).range(headFrom, node.argsFrom),
+            nodeMark("head", group, depth).range(
+              node.calleeSpan.from,
+              node.argsFrom,
+            ),
           );
           if (bodyTo > node.argsFrom) {
             marks.push(
@@ -384,12 +385,7 @@ export const functionNodes = EditorView.decorations.compute(
           if (node.closed) {
             marks.push(nodeMark("tail", group, depth).range(bodyTo, node.to));
           }
-          // A method stands beside the list it is called on, not around it.
-          const [receiver, ...written] = node.args;
-          if (node.method && receiver) {
-            visit(receiver, depth);
-          }
-          for (const arg of node.method ? written : node.args) {
+          for (const arg of node.args) {
             visit(arg, depth + 1);
           }
           break;
@@ -464,14 +460,8 @@ export const formatNumber = (value: number): string =>
   String(Number(value.toPrecision(6)));
 
 /** A value as the editor writes it beside a name: a list by how many tokens it holds. */
-export const writeValue = (
-  value: ExpressionValue,
-  dialect: ExpressionDialect = "formula",
-): string | null => {
+export const writeValue = (value: ExpressionValue): string | null => {
   if (typeof value === "boolean") {
-    if (dialect === "fluent") {
-      return String(value);
-    }
     return value ? "TRUE" : "FALSE";
   }
   if (typeof value === "number") {
@@ -499,7 +489,7 @@ export const bindingValues = EditorView.decorations.compute(
     ) {
       return Decoration.none;
     }
-    const { model, dialect } = state.field(contextField);
+    const { model } = state.field(contextField);
     const widgets: Range<Decoration>[] = [];
     for (const { binding, value } of evaluateBindings(
       tree,
@@ -507,7 +497,7 @@ export const bindingValues = EditorView.decorations.compute(
       valuesOfModel(model),
     )) {
       const lineEnd = state.doc.lineAt(binding.value.to).to;
-      const text = writeValue(value, dialect);
+      const text = writeValue(value);
       if (text !== null && lineEnd <= binding.body.from) {
         widgets.push(
           Decoration.widget({

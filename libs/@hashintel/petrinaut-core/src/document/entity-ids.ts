@@ -24,7 +24,6 @@ import {
 } from "./rewrite-code-references";
 
 import type { ExpressionModel, ExpressionTarget } from "../expression/model";
-import type { ExpressionDialect } from "../expression/syntax";
 import type { ID, SDCPN } from "../types/sdcpn";
 import type { EntityIdKind } from "../validation/entity-id";
 
@@ -110,7 +109,7 @@ type ComponentLike = NetLike & { id: ID; implements?: ID[] };
 export type IdBearingDocument = NetLike & {
   scenarios?: ScenarioLike[];
   metrics?: { id: ID; code: string }[];
-  constraints?: { id: ID; expression: string; dialect?: ExpressionDialect }[];
+  constraints?: { id: ID; expression: string }[];
   components?: ComponentLike[];
   implementations?: { interface: ReferenceLike; component: ReferenceLike }[];
 };
@@ -819,14 +818,10 @@ export const applyEntityIdChanges = <Document extends IdBearingDocument>(
       variableName:
         rootChanges.formerNames?.parameter?.get(parameter.id) ?? parameter.id,
     })),
-    metrics: (document.metrics ?? []).map((metric) => {
-      const kept = readMetricExpression(metric.code);
-      return {
-        name: formerMetricName(metric.id),
-        expression: kept?.text ?? null,
-        ...(kept ? { dialect: kept.dialect } : {}),
-      };
-    }),
+    metrics: (document.metrics ?? []).map((metric) => ({
+      name: formerMetricName(metric.id),
+      expression: readMetricExpression(metric.code),
+    })),
   };
   const expressionRenames: ExpressionRenames = {
     places: rootPlaceNames,
@@ -848,13 +843,11 @@ export const applyEntityIdChanges = <Document extends IdBearingDocument>(
   const rewriteExpression = (
     text: string,
     target: ExpressionTarget,
-    dialect: ExpressionDialect | undefined,
   ): string => {
     const renamed = renameInExpression(
       text,
       formerModel,
       target,
-      dialect ?? "formula",
       expressionRenames,
     );
     if (renamed.count > 0) {
@@ -871,22 +864,16 @@ export const applyEntityIdChanges = <Document extends IdBearingDocument>(
           const kept = readMetricExpression(metric.code);
           if (kept !== null) {
             // The expression is what the metric is: its body follows below.
-            const text = rewriteExpression(
-              kept.text,
-              { kind: "metric", self: formerMetricName(metric.id) },
-              kept.dialect,
-            );
+            const text = rewriteExpression(kept, {
+              kind: "metric",
+              self: formerMetricName(metric.id),
+            });
             return assign(metric, {
               id,
               code:
-                text === kept.text
+                text === kept
                   ? metric.code
-                  : writeMetricExpression(
-                      text,
-                      null,
-                      metric.code,
-                      kept.dialect,
-                    ),
+                  : writeMetricExpression(text, null, metric.code),
             });
           }
           return assign(metric, {
@@ -944,11 +931,9 @@ export const applyEntityIdChanges = <Document extends IdBearingDocument>(
       : mapList(document.constraints, (constraint) =>
           assign(constraint, {
             id: lookup(changes.constraints, constraint.id),
-            expression: rewriteExpression(
-              constraint.expression,
-              { kind: "constraint" },
-              constraint.dialect,
-            ),
+            expression: rewriteExpression(constraint.expression, {
+              kind: "constraint",
+            }),
           }),
         );
 

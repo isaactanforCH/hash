@@ -4,20 +4,16 @@ import { epidemicModel, serviceModel } from "./expression-editor/presets";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 /**
- * The editor of a metric, written as a formula: a function before its
- * arguments, and an attribute of the token at hand after a dot. The lists
- * on the left are the model it reads.
+ * The editor of a metric: a function before its arguments, and an attribute
+ * of the token at hand after a dot. The lists on the left are the model it
+ * reads.
  */
 const meta = {
   title: "Components/Expression editor/Metric",
   component: ExpressionPlayground,
   parameters: { layout: "fullscreen" },
-  args: { kind: "metric", dialect: "formula", readOnly: false },
-  argTypes: {
-    kind: { control: false },
-    dialect: { control: false },
-    preset: { control: false },
-  },
+  args: { kind: "metric", readOnly: false },
+  argTypes: { kind: { control: false }, preset: { control: false } },
 } satisfies Meta<typeof ExpressionPlayground>;
 
 export default meta;
