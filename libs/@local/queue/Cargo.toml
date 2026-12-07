@@ -22,7 +22,7 @@ uuid       = { workspace = true, public = true, features = ["serde", "std", "v7"
 # Private third-party dependencies
 derive_more    = { workspace = true, features = ["display", "error"] }
 futures-util   = { workspace = true }
-lapin          = { workspace = true, features = ["default-runtime"] }
+lapin          = { workspace = true, features = ["default-runtime", "rustls"] }
 serde_json     = { workspace = true }
 simple-mermaid = { workspace = true }
 tokio          = { workspace = true, features = ["time"] }
