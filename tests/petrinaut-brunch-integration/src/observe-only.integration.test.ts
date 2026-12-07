@@ -19,6 +19,7 @@ import { loadBuiltBrunchApplication } from "@apps/brunch-agent/testing/load-buil
 import {
   agentOwnershipHeaders,
   browserToolFacts,
+  brunchTools,
   flueConversationIdWeb,
 } from "@hashintel/brunch-agent";
 import {
@@ -26,8 +27,14 @@ import {
   createConversationStore,
   createFlueConversationBackend,
   createInBandBrowserCalls,
+  initialConversationState,
   selectConversationStateView,
 } from "@hashintel/brunch-agent/client";
+import {
+  approvalOptionsFor,
+  createBrunchMutationAdmission,
+  createBrunchMutationApprovalCoordinator,
+} from "@hashintel/brunch-agent/ui";
 import { installFauxProvider } from "@local/pi-faux-providers/install-faux-provider";
 
 import type {
@@ -36,9 +43,12 @@ import type {
   FlueConversationMessage,
 } from "@flue/sdk";
 import type {
+  ConversationApprovals,
   ConversationCommand,
   ConversationEvent,
+  ConversationState,
   ConversationStoreOptions,
+  FlueConversationBackendOptions,
 } from "@hashintel/brunch-agent/client";
 
 process.env.BRUNCH_CHAT_MODEL = "openai/faux-model";
@@ -912,11 +922,20 @@ const clientThrough = (
     url: conversation.client.url,
   });
 
-/** A conversation store over the Flue backend, through `client`, recording what it does. */
+/**
+ * A conversation store over the Flue backend, through `client`, recording
+ * what it does; with `gate`, its browser calls pass that admission and the
+ * store shows and answers that approval gate.
+ */
 const storeFor = (
   conversation: Conversation,
   client: FlueClient = conversation.client,
   execute: ConversationStoreOptions<unknown>["execute"] = async () => outline,
+  gate?: {
+    readonly admit: ReturnType<typeof createBrunchMutationAdmission>;
+    readonly approvals: ConversationApprovals;
+    readonly metadataFor: FlueConversationBackendOptions["browserCalls"]["metadataFor"];
+  },
 ) => {
   const backend = createFlueConversationBackend({
     client,
@@ -929,9 +948,9 @@ const storeFor = (
     fetch: conversation.fetch,
     binding: conversation.binding,
     browserCalls: {
-      metadataFor: () => undefined,
+      metadataFor: gate?.metadataFor ?? (() => undefined),
       prepareInput: () => {},
-      admit: async () => ({ admitted: true }),
+      admit: gate?.admit ?? (async () => ({ admitted: true })),
       acceptsRevision: () => true,
     },
   });
@@ -950,6 +969,7 @@ const storeFor = (
     restoreDraft: (text) => restored.push(text),
     report: (error) => reported.push(error),
     onStep: (event, commands) => steps.push({ event, commands }),
+    ...(gate === undefined ? {} : { approvals: gate.approvals }),
   });
   const settledHere = () =>
     vi.waitFor(
@@ -1144,8 +1164,11 @@ test("a send whose answer is lost is repeated once under the same delivery key a
   }
 }, 30_000);
 
-/** The store's view, each time it changes, with when it did. */
-const viewsOf = (store: ReturnType<typeof storeFor>["store"]) => {
+/** The store's view, each time it changes, with when it did; with `approvals`, as that gate shows its calls. */
+const viewsOf = (
+  store: ReturnType<typeof storeFor>["store"],
+  approvals?: ConversationApprovals,
+) => {
   const views: {
     readonly at: number;
     readonly view: ReturnType<typeof selectConversationStateView>;
@@ -1153,7 +1176,7 @@ const viewsOf = (store: ReturnType<typeof storeFor>["store"]) => {
   const unsubscribe = store.subscribe(() =>
     views.push({
       at: now(),
-      view: selectConversationStateView(store.getState()),
+      view: selectConversationStateView(store.getState(), approvals),
     }),
   );
   return { views, unsubscribe };
@@ -1396,6 +1419,230 @@ test("the store stops a reply another page started", async () => {
     expect(reported).toEqual([]);
   } finally {
     unsubscribe();
+    close();
+  }
+}, 30_000);
+
+/**
+ * Brunch's approval gate and admission, wired as the page wires them, with no
+ * document open; every answer the gate is given is recorded with whether it
+ * took it.
+ */
+const approvalGateFor = () => {
+  const coordinator = createBrunchMutationApprovalCoordinator();
+  const answers: { readonly choice: string; readonly took: boolean }[] = [];
+  const approvals: ConversationApprovals = {
+    ...coordinator,
+    optionsFor: approvalOptionsFor,
+    resolve: (toolCallId, choice) => {
+      const took = coordinator.resolve(toolCallId, choice);
+      answers.push({ choice, took });
+      return took;
+    },
+  };
+  return {
+    coordinator,
+    approvals,
+    answers,
+    admit: createBrunchMutationAdmission(coordinator, () => undefined),
+    // A read carries the revision it saw, which the server issues a change against.
+    metadataFor: () => ({ documentRevision: { before: "revision-1" } }),
+  };
+};
+
+/** The model reads the net, removes a place, and answers. */
+const removalScript = (prefix: string) => [
+  fauxAssistantMessage(
+    [fauxToolCall("readNetOutline", {}, { id: `${prefix}-read` })],
+    { stopReason: "toolUse" },
+  ),
+  fauxAssistantMessage(
+    [
+      fauxToolCall(
+        "removePlace",
+        { placeId: "place-1" },
+        { id: `${prefix}-remove` },
+      ),
+    ],
+    { stopReason: "toolUse" },
+  ),
+  fauxAssistantMessage([fauxText("Removed.")]),
+];
+
+const awaitingRemoval = {
+  status: "awaiting-consent",
+  approval: { options: ["allow-once", "allow-always", "reject-once"] },
+};
+
+test("a save awaiting consent never offers always allow under Brunch's approval gate", () => {
+  const { coordinator, approvals } = approvalGateFor();
+  const controller = new AbortController();
+  for (const [toolCallId, toolName] of [
+    ["save-1", brunchTools.appSaveNet],
+    ["remove-1", "removePlace"],
+  ] as const) {
+    void coordinator.request({
+      toolCallId,
+      toolName,
+      signal: controller.signal,
+    });
+  }
+  const state: ConversationState = {
+    ...initialConversationState,
+    calls: new Map(
+      [
+        ["save-1", brunchTools.appSaveNet],
+        ["remove-1", "removePlace"],
+      ].map(([toolCallId = "", toolName = ""]) => [
+        toolCallId,
+        {
+          toolCallId,
+          toolName,
+          submissionId: "submission-1",
+          status: "running",
+        },
+      ]),
+    ),
+  };
+  expect(selectConversationStateView(state, approvals).calls).toEqual({
+    "save-1": {
+      status: "awaiting-consent",
+      approval: { options: ["allow-once", "reject-once"] },
+    },
+    "remove-1": awaitingRemoval,
+  });
+
+  controller.abort();
+  expect(selectConversationStateView(state, approvals).calls).toEqual({
+    "save-1": { status: "ended" },
+    "remove-1": { status: "ended" },
+  });
+});
+
+test("the store shows a removal awaiting consent, and runs it once the person allows it", async () => {
+  const conversation = await conversationFor("store-approval-allowed");
+  faux.setResponses(removalScript("o11"));
+  const gate = approvalGateFor();
+  const executed: string[] = [];
+  const { store, restored, reported, settledHere, close } = storeFor(
+    conversation,
+    conversation.client,
+    async ({ toolName }) => {
+      executed.push(toolName);
+      return toolName === "removePlace" ? { applied: true } : outline;
+    },
+    gate,
+  );
+  const { views, unsubscribe } = viewsOf(store, gate.approvals);
+  const view = () =>
+    selectConversationStateView(store.getState(), gate.approvals);
+  try {
+    store.dispatch({
+      type: "sendRequested",
+      messageId: `page-message-${crypto.randomUUID()}`,
+      text: "Remove the place.",
+    });
+    await vi.waitFor(
+      () => expect(view().calls["o11-remove"]).toEqual(awaitingRemoval),
+      { timeout: 10_000, interval: 10 },
+    );
+    expect(view()).toMatchObject({ isRunning: true, mayStop: true });
+    expect(executed).toEqual(["readNetOutline"]);
+
+    store.respondToApproval({ toolCallId: "o11-remove", kind: "allow-once" });
+    expect(gate.answers).toEqual([{ choice: "allow", took: true }]);
+    const settlement = await settledHere();
+
+    expect(settlement.outcome).toBe("completed");
+    expect(executed).toEqual(["readNetOutline", "removePlace"]);
+    // The view followed the gate: running while claimed, awaiting consent
+    // while the gate held it, then running once allowed.
+    const statuses = views.flatMap(({ view: { calls } }) => {
+      const status = calls["o11-remove"]?.status;
+      return status === undefined ? [] : [status];
+    });
+    expect(
+      statuses.filter((status, index) => statuses[index - 1] !== status),
+    ).toEqual(["waiting", "running", "awaiting-consent", "running", "done"]);
+    const finalView = view();
+    expect(finalView).toMatchObject({
+      isRunning: false,
+      calls: { "o11-remove": { status: "done" } },
+    });
+    expect(finalView.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      status: { type: "complete" },
+    });
+    expect(restored).toEqual([]);
+    expect(reported).toEqual([]);
+  } finally {
+    unsubscribe();
+    close();
+  }
+}, 30_000);
+
+test("a Stop while a removal awaits consent ends it, and an answer after that changes nothing and runs nothing", async () => {
+  const conversation = await conversationFor("store-approval-stopped");
+  faux.setResponses(removalScript("o12"));
+  const gate = approvalGateFor();
+  const executed: string[] = [];
+  const { store, restored, reported, settledHere, close } = storeFor(
+    conversation,
+    conversation.client,
+    async ({ toolName }) => {
+      executed.push(toolName);
+      return toolName === "removePlace" ? { applied: true } : outline;
+    },
+    gate,
+  );
+  const view = () =>
+    selectConversationStateView(store.getState(), gate.approvals);
+  try {
+    store.dispatch({
+      type: "sendRequested",
+      messageId: `page-message-${crypto.randomUUID()}`,
+      text: "Remove the place.",
+    });
+    await vi.waitFor(
+      () => expect(view().calls["o12-remove"]).toEqual(awaitingRemoval),
+      { timeout: 10_000, interval: 10 },
+    );
+
+    const stoppedAt = now();
+    store.dispatch({ type: "stopRequested" });
+    expect(view()).toMatchObject({
+      stopPending: true,
+      calls: { "o12-remove": { status: "ended" } },
+    });
+    expect(gate.coordinator.approvalState("o12-remove")).toBe("refused");
+
+    const settlement = await settledHere();
+    faux.setResponses([]);
+    expect(settlement.outcome).toBe("aborted");
+
+    store.respondToApproval({ toolCallId: "o12-remove", kind: "allow-once" });
+    expect(gate.answers).toEqual([{ choice: "allow", took: false }]);
+    await sleep(300);
+
+    expect(executed).toEqual(["readNetOutline"]);
+    expect(
+      wireFor(conversation, "o12-remove").filter(
+        (event) => event.at >= stoppedAt && event.method === "POST",
+      ),
+    ).toEqual([]);
+    const finalView = view();
+    expect(finalView).toMatchObject({
+      isRunning: false,
+      stopPending: false,
+      calls: { "o12-remove": { status: "ended" } },
+    });
+    expect(finalView.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      status: { type: "incomplete", reason: "cancelled" },
+    });
+    expect(restored).toEqual([]);
+    expect(reported).toEqual([]);
+  } finally {
     close();
   }
 }, 30_000);
