@@ -1912,3 +1912,356 @@ test("a session rebuilt mid-turn stops the reply it left, asks again for a tool 
     vi.unstubAllGlobals();
   }
 }, 60_000);
+
+/**
+ * `response`'s SSE body passed on one frame at a time: `decide` sees each
+ * whole frame before it goes on, may hold it by not resolving yet, and may
+ * cut the body right after it, as a dropped connection would.
+ */
+const steeredSse = (
+  response: Response,
+  decide: (frame: string) => Promise<"pass" | "pass-and-cut">,
+): Response => {
+  if (response.body === null) return response;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let buffer = "";
+  const frames: string[] = [];
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      while (frames.length === 0) {
+        // eslint-disable-next-line no-await-in-loop
+        const chunk = await reader.read();
+        if (chunk.done) {
+          controller.close();
+          return;
+        }
+        buffer += decoder.decode(chunk.value, { stream: true });
+        const complete = buffer.split("\n\n");
+        buffer = complete.pop() ?? "";
+        frames.push(...complete);
+      }
+      const frame = frames.shift() ?? "";
+      const decision = await decide(frame);
+      controller.enqueue(encoder.encode(`${frame}\n\n`));
+      if (decision === "pass-and-cut") {
+        controller.error(new TypeError("terminated"));
+        await reader.cancel();
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+  return new Response(body, {
+    headers: response.headers,
+    status: response.status,
+    statusText: response.statusText,
+  });
+};
+
+/** Every part of the store's view for `toolCallId`. */
+const viewPartsOf = (view: ConversationView, toolCallId: string) =>
+  view.messages.flatMap(({ parts }) =>
+    parts.filter(
+      (part) => "toolCallId" in part && part.toolCallId === toolCallId,
+    ),
+  );
+
+test("a live tool-input stream cut mid-input is reopened, and the input reaches the view before the record holds the call", async () => {
+  const conversation = await conversationFor("live-cut");
+  const toolCallId = "o14-live-cut";
+  // The read waits on the page, so the reply still runs while its input
+  // streams; its input, `{}`, comes in one delta after the call starts.
+  faux.setResponses([
+    fauxAssistantMessage(
+      [fauxToolCall("readNetOutline", {}, { id: toolCallId })],
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage([fauxText("The net is empty.")]),
+  ]);
+  const startedAt = now();
+  const at = () => Math.round(now() - startedAt);
+  const liveRequests: {
+    readonly at: number;
+    readonly submissionId: string | null;
+  }[] = [];
+  let cutAt: number | undefined;
+  // The first live stream is cut right after the frame that starts the
+  // call's input, so the rest of the input comes only on a stream reopened.
+  const liveFetch: typeof fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const response = await conversation.fetch(request);
+    if (!url.pathname.endsWith("/live")) return response;
+    liveRequests.push({
+      at: at(),
+      submissionId: url.searchParams.get("submissionId"),
+    });
+    return steeredSse(response, async (frame) => {
+      if (
+        cutAt === undefined &&
+        frame.includes('"tool-input-start"') &&
+        frame.includes(toolCallId)
+      ) {
+        cutAt = at();
+        return "pass-and-cut";
+      }
+      return "pass";
+    });
+  };
+  // The record's frames are held from the first that names the call, so
+  // the record cannot hold the call until the test lets it.
+  const recordReleased = Promise.withResolvers<void>();
+  let recordHeldAt: number | undefined;
+  const client = clientThrough(conversation, async (input, init) => {
+    const request = new Request(input, init);
+    const response = await conversation.fetch(request);
+    if (new URL(request.url).searchParams.get("view") !== "updates") {
+      return response;
+    }
+    return steeredSse(response, async (frame) => {
+      if (frame.includes(toolCallId)) {
+        recordHeldAt ??= at();
+        await recordReleased.promise;
+      }
+      return "pass";
+    });
+  });
+  const executed: string[] = [];
+  const { store, restored, reported, settledHere, close } = storeFor(
+    { ...conversation, fetch: liveFetch },
+    client,
+    async (call) => {
+      executed.push(call.toolCallId);
+      return outline;
+    },
+  );
+  const source = createConversationSource(store, { tools: browserTools });
+  try {
+    store.dispatch({
+      type: "sendRequested",
+      messageId: `page-message-${crypto.randomUUID()}`,
+      text: "Read the net.",
+    });
+    const shown = await vi.waitFor(
+      () => {
+        const parts = viewPartsOf(source.getView(), toolCallId);
+        expect(parts).toEqual([
+          expect.objectContaining({ state: "input-streaming", input: {} }),
+        ]);
+        return at();
+      },
+      { timeout: 10_000, interval: 5 },
+    );
+    // The record does not hold the call yet: its frames are held.
+    expect(
+      store
+        .getState()
+        .observation.record?.messages.some(({ parts }) =>
+          parts.some(
+            (part) =>
+              "toolCallId" in part &&
+              part.toolCallId === toolCallId &&
+              part.state !== "input-streaming",
+          ),
+        ),
+    ).toBe(false);
+    expect(recordHeldAt).toBeDefined();
+    // Shown after the cut, by the one stream reopened for the submission.
+    expect(cutAt).toBeDefined();
+    expect(shown).toBeGreaterThanOrEqual(cutAt ?? Infinity);
+    expect(liveRequests).toHaveLength(2);
+    expect(new Set(liveRequests.map((entry) => entry.submissionId)).size).toBe(
+      1,
+    );
+    recordReleased.resolve();
+
+    const settlement = await settledHere();
+    expect(settlement.outcome).toBe("completed");
+    expect(executed).toEqual([toolCallId]);
+    // Nothing reopened the stream once its submission finished.
+    expect(liveRequests).toHaveLength(2);
+    const view = source.getView();
+    expect(viewPartsOf(view, toolCallId)).toEqual([
+      expect.objectContaining({ state: "output-available" }),
+    ]);
+    expect(view.calls).toEqual({ [toolCallId]: { status: "done" } });
+    expect(view.messages.at(-1)?.parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "text", text: "The net is empty." }),
+      ]),
+    );
+    expect(restored).toEqual([]);
+    expect(reported).toEqual([]);
+  } finally {
+    recordReleased.resolve();
+    close();
+  }
+}, 30_000);
+
+test("the view is out of date while its observation reconnects, keeps the last record, and loses or doubles nothing", async () => {
+  const conversation = await conversationFor("observation-cut");
+  const toolCallId = "o15-observation-cut";
+  faux.setResponses([
+    fauxAssistantMessage(
+      [
+        fauxText("Reading the net."),
+        fauxToolCall("readNetOutline", {}, { id: toolCallId }),
+      ],
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage([fauxText("The net is empty.")]),
+  ]);
+  const openBodies = new Set<ReadableStreamDefaultController<Uint8Array>>();
+  let refusals = 0;
+  let refused = 0;
+  // A cut errors the open update stream at once, and the next `refusals`
+  // attempts to reconnect fail as a lost network would.
+  const client = clientThrough(conversation, async (input, init) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).searchParams.get("view") !== "updates") {
+      return conversation.fetch(request);
+    }
+    if (refusals > 0) {
+      refusals -= 1;
+      refused += 1;
+      throw new TypeError("fetch failed");
+    }
+    const response = await conversation.fetch(request);
+    if (response.body === null) return response;
+    const reader = response.body.getReader();
+    let tracked: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        tracked = controller;
+        openBodies.add(controller);
+      },
+      async pull(controller) {
+        const chunk = await reader.read();
+        if (tracked === undefined || !openBodies.has(tracked)) return;
+        if (chunk.done) {
+          openBodies.delete(tracked);
+          controller.close();
+        } else {
+          controller.enqueue(chunk.value);
+        }
+      },
+      cancel(reason) {
+        if (tracked !== undefined) openBodies.delete(tracked);
+        return reader.cancel(reason);
+      },
+    });
+    return new Response(body, {
+      headers: response.headers,
+      status: response.status,
+      statusText: response.statusText,
+    });
+  });
+  const release = Promise.withResolvers<void>();
+  const executed: string[] = [];
+  const { store, restored, reported, settledHere, close } = storeFor(
+    conversation,
+    client,
+    async (call) => {
+      executed.push(call.toolCallId);
+      await release.promise;
+      return outline;
+    },
+  );
+  const source = createConversationSource(store, { tools: browserTools });
+  const startedAt = now();
+  const views: {
+    readonly at: number;
+    readonly phase: string;
+    readonly view: ConversationView;
+  }[] = [];
+  const unsubscribe = source.subscribe(() =>
+    views.push({
+      at: Math.round(now() - startedAt),
+      phase: store.getState().observation.phase,
+      view: source.getView(),
+    }),
+  );
+  try {
+    store.dispatch({
+      type: "sendRequested",
+      messageId: `page-message-${crypto.randomUUID()}`,
+      text: "Read the net.",
+    });
+    await vi.waitFor(
+      () =>
+        expect(source.getView()).toMatchObject({
+          outOfDate: false,
+          calls: { [toolCallId]: { status: "running" } },
+        }),
+      { timeout: 10_000, interval: 10 },
+    );
+    const before = source.getView();
+    expect(before.messages.at(-1)?.parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "text", text: "Reading the net." }),
+      ]),
+    );
+    const cutAt = Math.round(now() - startedAt);
+    refusals = 1;
+    for (const body of openBodies) body.error(new TypeError("terminated"));
+    openBodies.clear();
+    await vi.waitFor(() => expect(source.getView().outOfDate).toBe(true), {
+      timeout: 10_000,
+      interval: 5,
+    });
+    const outOfDate = source.getView();
+    expect(store.getState().observation.phase).toBe("connecting");
+    // The last record stays, each message the same object.
+    expect(outOfDate.messages).toHaveLength(before.messages.length);
+    outOfDate.messages.forEach((message, index) => {
+      expect(message).toBe(before.messages[index]);
+    });
+
+    await vi.waitFor(() => expect(source.getView().outOfDate).toBe(false), {
+      timeout: 10_000,
+      interval: 10,
+    });
+    expect(store.getState().observation.phase).toBe("live");
+    release.resolve();
+    const settlement = await settledHere();
+    expect(settlement.outcome).toBe("completed");
+
+    const view = source.getView();
+    expect(view.outOfDate).toBe(false);
+    expect(refused).toBe(1);
+    expect(executed).toEqual([toolCallId]);
+    expect(view.calls).toEqual({ [toolCallId]: { status: "done" } });
+    expect(new Set(view.messages.map(({ id }) => id)).size).toBe(
+      view.messages.length,
+    );
+    expect(view.messages.map(({ role }) => role)).toEqual([
+      "user",
+      "assistant",
+    ]);
+    const texts = view.messages
+      .flatMap(({ parts }) => parts)
+      .flatMap((part) => (part.type === "text" ? [part.text] : []));
+    expect(texts).toEqual([
+      "Read the net.",
+      "Reading the net.",
+      "The net is empty.",
+    ]);
+    expect(viewPartsOf(view, toolCallId)).toHaveLength(1);
+    // From the cut: out of date while connecting, then up to date once live.
+    const phases = views
+      .filter(({ at }) => at >= cutAt)
+      .map(({ phase, view: { outOfDate: stale } }) => `${phase} ${stale}`)
+      .filter((entry, index, all) => entry !== all[index - 1]);
+    expect(phases.slice(phases.indexOf("connecting true"))).toEqual([
+      "connecting true",
+      "live false",
+    ]);
+    expect(restored).toEqual([]);
+    expect(reported).toEqual([]);
+  } finally {
+    release.resolve();
+    unsubscribe();
+    close();
+  }
+}, 30_000);
