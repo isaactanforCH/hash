@@ -131,7 +131,7 @@ And `assist.ts`, for writing an expression from a request in words:
 
 **Parsing does not stop at an error.** A missing operand becomes a `missing` node and a diagnostic, and the rest of the text is still read. A diagnostic is `incomplete` where more typing can still make the text valid: at the end of the text, before a comma or a closing parenthesis, and in a call that lacks arguments.
 
-**Formatting changes no meaning.** It sets the spaces, writes the names of functions and the words of a condition as the style has them, and gives each `let` an expression opens with a line of its own. Parentheses and the order of the text stay as written. `layoutExpression(tree, dialect, columns)` writes the same text over lines no longer than `columns` characters, where it can: a call that does not fit takes a line per argument, a step in, and an operation that does not fit breaks after its operator.
+**Formatting changes no meaning.** It sets the spaces, writes the names of functions and the words of a condition as the style has them, and gives each `let` an expression opens with a line of its own. Parentheses and the order of the text stay as written.
 
 **What a model writes is checked before it is given.** `assistExpression` holds no model and no key: the caller gives the function that reaches one. Each expression that comes back goes through `analyzeExpression` with the same model, target and style as the field, and only one with no diagnostic is answered. One that fails goes back to the model with each diagnostic: the text it is on, the message, and the fix the editor offers. The instructions are written from the function table, so a function added there is one the model is told of.
 

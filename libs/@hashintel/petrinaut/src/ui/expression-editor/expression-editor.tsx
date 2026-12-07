@@ -5,7 +5,6 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "@hashintel/ds-components";
 import { css } from "@hashintel/ds-helpers/css";
 
-import { classicDesign, type FieldDesign } from "./expression-editor/design";
 import { expressionExtensions } from "./expression-editor/extensions";
 import { iconButtonStyle } from "./expression-editor/icon-button";
 import { PromptBar } from "./expression-editor/prompt-bar";
@@ -69,11 +68,6 @@ export const ExpressionEditor: React.FC<{
    * is not given.
    */
   assistant?: ExpressionAssistant;
-  /**
-   * How calls are framed and how a long text takes several lines. The
-   * design of the editor where it is not given.
-   */
-  design?: FieldDesign;
 }> = ({
   value,
   onChange,
@@ -85,7 +79,6 @@ export const ExpressionEditor: React.FC<{
   readOnly = false,
   label,
   assistant,
-  design = classicDesign,
 }) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -102,8 +95,8 @@ export const ExpressionEditor: React.FC<{
   const prompting = assists && promptRequested;
 
   // CodeMirror is the external system here: the view is made once per
-  // mount, label, read-only state, style, design and kind of target, and
-  // told of the props that change after it.
+  // mount, label, read-only state, style and kind of target, and told of
+  // the props that change after it.
   useEffect(() => {
     onChangeRef.current = onChange;
   });
@@ -119,7 +112,6 @@ export const ExpressionEditor: React.FC<{
         doc: value,
         extensions: expressionExtensions({
           context: { model, target, dialect },
-          design,
           readOnly,
           label,
           describedBy: rowId,
@@ -140,7 +132,7 @@ export const ExpressionEditor: React.FC<{
     // The view is created for a mount; `value`, `model` and `target` reach
     // it below.
     // oxlint-disable-next-line react/exhaustive-deps
-  }, [readOnly, label, rowId, targetKind, dialect, design]);
+  }, [readOnly, label, rowId, targetKind, dialect]);
 
   useEffect(() => {
     const view = viewRef.current;

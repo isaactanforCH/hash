@@ -10,12 +10,10 @@ import {
   convertExpressionText,
   evaluateBindings,
   evaluateExpression,
-  layoutExpression,
   readMetricExpression,
   staleMetricCodes,
   valuesOfModel,
   writeMetricExpression,
-  type ExpressionDialect,
   type ExpressionModel,
   type ExpressionTrace,
 } from "./expression";
@@ -1220,72 +1218,5 @@ describe("staleMetricCodes", () => {
         entry.code,
     }));
     expect(staleMetricCodes(fresh, model)).toEqual([]);
-  });
-});
-
-describe("the layout over lines", () => {
-  const laidOut = (
-    text: string,
-    columns: number,
-    dialect: ExpressionDialect = "formula",
-  ) => {
-    const { tree } = analyzeExpression(
-      text,
-      model,
-      { kind: "constraint" },
-      dialect,
-    );
-    return layoutExpression(tree!, dialect, columns);
-  };
-  const response =
-    "ALWAYS(Infected.count > 300 => EVENTUALLY(Infected.count < 150, 0, 30))";
-
-  it("leaves on one line what fits", () => {
-    expect(laidOut(response, 80)).toBe(response);
-  });
-
-  it("gives a call that does not fit a line per argument, and what an implication leads to a step in", () => {
-    expect(laidOut(response, 44)).toBe(
-      [
-        "ALWAYS(",
-        "  Infected.count > 300 =>",
-        "    EVENTUALLY(Infected.count < 150, 0, 30)",
-        ")",
-      ].join("\n"),
-    );
-    expect(laidOut(response, 30)).toBe(
-      [
-        "ALWAYS(",
-        "  Infected.count > 300 =>",
-        "    EVENTUALLY(",
-        "      Infected.count < 150,",
-        "      0,",
-        "      30",
-        "    )",
-        ")",
-      ].join("\n"),
-    );
-  });
-
-  it("keeps a short operand on the line a call closes on", () => {
-    expect(laidOut("SUM(FILTER(Queue, NOT .urgent), .wait) > 100", 30)).toBe(
-      ["SUM(", "  FILTER(Queue, NOT .urgent),", "  .wait", ") > 100"].join(
-        "\n",
-      ),
-    );
-  });
-
-  it("breaks a method after its opening parenthesis, with the list before it", () => {
-    expect(
-      laidOut("Queue.filter(!.urgent).sum(.wait * .priority)", 30, "fluent"),
-    ).toBe(
-      ["Queue.filter(!.urgent).sum(", "  .wait * .priority", ")"].join("\n"),
-    );
-  });
-
-  it("reads back as the same expression", () => {
-    for (const columns of [10, 24, 40]) {
-      expect(constraint(laidOut(response, columns)).formatted).toBe(response);
-    }
   });
 });

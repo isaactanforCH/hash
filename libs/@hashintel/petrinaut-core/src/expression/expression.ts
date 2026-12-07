@@ -24,7 +24,6 @@ import type {
 } from "./syntax";
 
 export { evaluateBindings, evaluateExpression } from "./evaluate";
-export { layoutExpression } from "./format";
 export type { ExpressionTrace, ExpressionValue } from "./evaluate";
 export {
   expressionFunctions,

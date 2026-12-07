@@ -7,7 +7,7 @@ import {
 
 import { useIsReadOnly } from "../../../../../../../react/editing/use-is-read-only";
 import { usePetrinautMutations } from "../../../../../../../react/editing/use-petrinaut-mutations";
-import { ExpressionField } from "../../../../../../expression-editor/expression-field";
+import { ExpressionEditor } from "../../../../../../expression-editor/expression-editor";
 import { metricExpressionTextIn } from "../../../../../../expression-editor/metric-expression-text";
 import { useExpressionAssistant } from "../../../../../../expression-editor/use-expression-assistant";
 import { useNetExpressionModel } from "../../../../../../expression-editor/use-net-expression-model";
@@ -38,7 +38,7 @@ export const MetricExpressionField: React.FC<{
       size="sm"
       labelActions={labelActions}
     >
-      <ExpressionField
+      <ExpressionEditor
         label="Metric expression"
         value={metricExpressionTextIn(metric.code, dialect, model, target)}
         model={model}

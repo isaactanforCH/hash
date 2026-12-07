@@ -7,10 +7,8 @@ import {
 
 import { useIsReadOnly } from "../../../../../../../react/editing/use-is-read-only";
 import { usePetrinautMutations } from "../../../../../../../react/editing/use-petrinaut-mutations";
-import {
-  ExpressionField,
-  ExpressionFieldSwitches,
-} from "../../../../../../expression-editor/expression-field";
+import { ExpressionEditor } from "../../../../../../expression-editor/expression-editor";
+import { ExpressionFieldSwitches } from "../../../../../../expression-editor/expression-field";
 import { useExpressionAssistant } from "../../../../../../expression-editor/use-expression-assistant";
 import { useNetExpressionModel } from "../../../../../../expression-editor/use-net-expression-model";
 import { useConstraintPropertiesContext } from "../context";
@@ -59,7 +57,7 @@ export const ConstraintExpressionField: React.FC = () => {
         />
       }
     >
-      <ExpressionField
+      <ExpressionEditor
         // The other style is another text: the field starts again on it.
         key={dialect}
         label="Constraint condition"

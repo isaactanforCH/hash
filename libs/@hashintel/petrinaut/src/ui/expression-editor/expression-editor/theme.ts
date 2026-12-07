@@ -5,7 +5,7 @@
 import { EditorView } from "@codemirror/view";
 
 const surface = "var(--colors-neutral-s00, #ffffff)";
-export const textColor = "var(--colors-neutral-s120, #202020)";
+const textColor = "var(--colors-neutral-s120, #202020)";
 
 /**
  * The colours of a chip, as the custom properties its parts read. `solid` is
@@ -31,28 +31,28 @@ const nodeColors = (color: string, [solid, dark]: [string, string]) => ({
   "--node-ink": `color-mix(in oklab, var(--colors-${color}-s110, ${dark}) 60%, ${textColor})`,
 });
 
-/** The colours of each kind of function, on what `selector` matches. */
-export const nodeGroupColors = (selector: string) => ({
-  [`${selector}[data-group="math"]`]: nodeColors("orange", [
+/** The colours of each kind of function. */
+const nodeGroupColors = {
+  '.cm-expression-node[data-group="math"]': nodeColors("orange", [
     "#ef5f00",
     "#cc4e00",
   ]),
-  [`${selector}[data-group="logic"]`]: nodeColors("pink", [
+  '.cm-expression-node[data-group="logic"]': nodeColors("pink", [
     "#cf3897",
     "#c2298a",
   ]),
-  [`${selector}[data-group="tokens"]`]: nodeColors("blue", [
+  '.cm-expression-node[data-group="tokens"]': nodeColors("blue", [
     "#0588f0",
     "#0d74ce",
   ]),
-  [`${selector}[data-group="time"]`]: nodeColors("yellow", [
+  '.cm-expression-node[data-group="time"]': nodeColors("yellow", [
     "#ffdc00",
     "#9e6c00",
   ]),
-});
+};
 
 /** The colours of a function of no known kind. */
-export const plainNodeColors = {
+const plainNodeColors = {
   "--node-tint": "var(--colors-neutral-a30, rgba(0, 0, 0, 0.06))",
   "--node-line": "var(--colors-neutral-a40, rgba(0, 0, 0, 0.09))",
   "--node-ink": textColor,
@@ -239,7 +239,7 @@ export const theme = EditorView.theme({
   },
   '.cm-expression-node[data-depth="1"]': { "--node-inset": "4px" },
   '.cm-expression-node[data-depth="2"]': { "--node-inset": "2.5px" },
-  ...nodeGroupColors(".cm-expression-node"),
+  ...nodeGroupColors,
   // The name and the closing parenthesis are written in the ink of the kind.
   ".cm-expression-node-head, .cm-expression-node-tail": {
     color: "var(--node-ink)",

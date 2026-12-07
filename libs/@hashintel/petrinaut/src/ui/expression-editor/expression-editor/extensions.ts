@@ -18,6 +18,7 @@ import {
   bindingValues,
   chipField,
   errorMarks,
+  functionNodes,
   markedErrors,
   syntaxMarks,
 } from "./decorations";
@@ -34,7 +35,6 @@ import {
 } from "./state";
 import { theme } from "./theme";
 
-import type { FieldDesign } from "./design";
 import type {
   ExpressionDialect,
   ExpressionTarget,
@@ -75,7 +75,6 @@ const settleCaret = (view: EditorView): void => {
 
 export const expressionExtensions = ({
   context,
-  design,
   readOnly,
   label,
   describedBy,
@@ -84,7 +83,6 @@ export const expressionExtensions = ({
   onFocusChange,
 }: {
   context: EditorContext;
-  design: FieldDesign;
   readOnly: boolean;
   label: string;
   /** The id of the row under the field, which says what is wrong with the text. */
@@ -104,7 +102,8 @@ export const expressionExtensions = ({
   // Ahead of the nodes, so that its marks are the inner ones: `.count` as
   // half of a pill is a box of its own, and has to sit whole inside a frame.
   syntaxMarks,
-  design.extensions,
+  functionNodes,
+  EditorView.lineWrapping,
   errorMarks,
   bindingValues,
   argumentHint,
@@ -158,7 +157,7 @@ export const expressionExtensions = ({
     blur: (_event, view) => {
       closeCompletion(view);
       const text = view.state.doc.toString();
-      const formatted = design.formatted?.(view) ?? null;
+      const { formatted } = view.state.field(analysisField);
       const formats =
         view.state.field(editedField) &&
         formatted !== null &&

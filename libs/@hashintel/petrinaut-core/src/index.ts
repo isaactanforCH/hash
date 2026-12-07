@@ -945,7 +945,6 @@ export {
   evaluateExpression,
   expressionFunctions,
   functionNamed,
-  layoutExpression,
   isTypeScriptMetric,
   listFunctions,
   metricCodesAfterEdit,

@@ -21,7 +21,6 @@ import { css } from "@hashintel/ds-helpers/css";
 
 import { useSDCPNState } from "../../../../../react/document/sdcpn-context";
 import { UserSettingsContext } from "../../../../../react/state/user-settings-context";
-import { expressionFieldVersions } from "../../../../expression-editor/expression-field-versions";
 import { useAssistantChoice } from "../../../../plugins/plugin-assistant";
 import { PluginSettingsRows } from "../../../../plugins/plugin-settings-rows";
 import { PetrinautSlotsContext } from "../../../../slots-context";
@@ -581,23 +580,6 @@ export const UserSettingsDialog = ({
                           </SettingsGroup>
                         )}
                         <SettingsGroup title="Metrics and constraints">
-                          <SettingRow
-                            label="Expression field"
-                            description="Which version of the field a metric and a constraint are written in. The same switch is above each field."
-                            wideControl
-                          >
-                            {(aria) => (
-                              <Select
-                                {...aria}
-                                size="sm"
-                                className={selectStyle}
-                                required
-                                value={settings.expressionField}
-                                onChange={settings.setExpressionField}
-                                items={expressionFieldVersions}
-                              />
-                            )}
-                          </SettingRow>
                           <SettingRow
                             label="Anthropic API key"
                             description="Lets Claude write an expression from a request in words. The key is kept in this browser and sent to the Anthropic API, with the names of the net."

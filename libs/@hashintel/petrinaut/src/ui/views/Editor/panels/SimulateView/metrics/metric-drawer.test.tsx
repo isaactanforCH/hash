@@ -53,8 +53,8 @@ vi.mock("../../../../../monaco/code-editor", () => ({
 }));
 
 // Nor can CodeMirror measure there: the expression field becomes one too.
-vi.mock("../../../../../expression-editor/expression-field", () => ({
-  ExpressionField: ({
+vi.mock("../../../../../expression-editor/expression-editor", () => ({
+  ExpressionEditor: ({
     label,
     onChange,
     value,
@@ -69,6 +69,8 @@ vi.mock("../../../../../expression-editor/expression-field", () => ({
       onChange={(event) => onChange(event.target.value)}
     />
   ),
+}));
+vi.mock("../../../../../expression-editor/expression-field", () => ({
   ExpressionFieldSwitches: () => null,
 }));
 

@@ -9,45 +9,19 @@ A prototype of a code input that is not Monaco. `ExpressionEditor` is a short te
 
 ## Interface
 
-`expression-editor.tsx` exports `ExpressionEditor`. It takes the text, the style it is written in, the model the text reads with the value each name has now, and a target: a metric, or a constraint. It reports the text on every edit, not on a text it is given, and owns no document state. It also takes a `design`, which is the one of the editor where none is given.
+`expression-editor.tsx` exports `ExpressionEditor`. It takes the text, the style it is written in, the model the text reads with the value each name has now, and a target: a metric, or a constraint. It reports the text on every edit, not on a text it is given, and owns no document state.
 
 `metric-editor.stories.tsx` and `constraint-editor.stories.tsx` show the editor of a formula beside the model it reads, and `fluent-editor.stories.tsx` the editor of the fluent style. Each story also shows the text as the other style writes it. The constraint stories compute a sample run from that model, so a constraint that reads a run has one to be judged on.
 
-`expression-field.tsx` exports what the editor mounts. `ExpressionField` is the field in the version the user settings name, with the props of `ExpressionEditor`; `ExpressionFieldSwitches` is the menu that chooses the version and the switch between the two styles, for the label row of a field. `use-net-expression-model.ts` gives the model of the open net with the values of the initial marking, `use-expression-assistant.ts` the assistant the settings' key gives, and `metric-expression-text.ts` the expression a metric's code holds in the style a field shows.
+`expression-field.tsx` exports `ExpressionFieldSwitches`, the switch between the two styles, for the label row of a field. `use-net-expression-model.ts` gives the model of the open net with the values of the initial marking, `use-expression-assistant.ts` the assistant the settings' key gives, and `metric-expression-text.ts` the expression a metric's code holds in the style a field shows.
 
 ## In the editor
 
-A metric and a constraint are written in this field: in the properties panel, and for a metric in the drawer of the Simulate view too. The field has four versions, chosen by the `expressionField` setting: the first one, and the three prototypes below. The setting is one choice for the whole editor, so the versions are compared on the same model.
+A metric and a constraint are written in this field: in the properties panel, and for a metric in the drawer of the Simulate view too.
 
 - **A metric keeps its expression in its code**, as Core's `metricCodesAfterEdit` writes it: an edit rewrites the body of the metric and of each metric that reads it.
 - **A constraint keeps its text and its style.** Choosing the other style rewrites the text in it.
 - **A metric written in TypeScript is shown and not edited.** Its panel shows the code read-only, and it can still be deleted.
-- **Version C writes only.** A read-only field shows the text in the first version, and C has no button for the assistant.
-
-## Prototypes of the field
-
-Three prototypes of a cleaner field are in `prototypes.stories.tsx`, each on its own and side by side with the first version of the field, which is the one described under Rules. A and B are the same `ExpressionEditor` given another `design`: what frames a call, how a long text takes several lines, and how the field leaves its text. C is a component of its own.
-
-| Prototype                       | A long text                                                                 | A frame                                  | Edited as                |
-| ------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------- | ------------------------ |
-| A, `designs/inline.ts`          | Wraps after a comma or an operator of a call too long for the line          | One box on the text, closed on each line | Text                     |
-| B, `designs/block.ts`           | Is laid out by `layoutExpression` of Core, with the line breaks in the text | A box drawn behind the lines of its call | Text                     |
-| C, `slot-expression-editor.tsx` | Wraps as boxes: a call is a box of boxes                                    | A box that holds its arguments           | The tree, a node at once |
-
-What A and B share is in `designs/`:
-
-- **One font.** `refined.ts` gives text, chips and names one family at one size, with digits of one width and no ligature. `--expression-font` sets the family, and the body font is used where it is not set.
-- **A selection the field draws.** The selection is one band over text, chips and frames, drawn above them and multiplied in, and the caret is drawn too. The browser's own selection paints each chip and each piece of a frame apart, and its caret hides beside a chip.
-- **Editing by the node.** `structure.ts` binds Alt with the up arrow to grow the selection to the node around it and Alt with the down arrow to go back, Tab and Shift with Tab to step between arguments, and Backspace on a parenthesis of a call to select the call. A double click on the name of a function selects its call.
-- **Named slots.** `placeholders.ts` draws each argument a call still lacks as a slot with the name of its parameter. A slot is a drawing: typing where it stands replaces it.
-
-**A breaks where the tree says.** Every space of a line holds the text around it together, except those marked as breaks: after the opening parenthesis and each comma of a call too long to hold on one line, and after the operator of such an operation. The field measures how many characters its line holds, so a narrower field breaks deeper calls. A chip, the two halves of a pill and a short call never split. A run with no break in it that is wider than the field scrolls.
-
-**B stores its layout.** The line breaks and the steps in are characters of the text, so the value of the field depends on how wide it was when it was laid out. The field lays the text out when it is left, when it is resized while nobody types in it, and while typing as soon as a line runs past it. The edits are one per gap that differs, so the caret and the history of the field are carried through them.
-
-**C keeps the text as the value.** The tree is drawn from the text, and every edit of the tree is an edit of the text in `slot-expression-editor/operations.ts`: removing a node, opening an argument, writing an operator. The node being written is a small field that holds the whole text and shows that node alone, so its completion, its chips and its checks are those of the whole expression at that place. While it is written the tree around it stays as it was when it opened. Enter goes on to the next place a value is missing.
-
-**Every field undoes and redoes.** The text fields keep the history of CodeMirror. In B the edits that only lay the text out are not steps of it, so undo and redo go through them to what was typed. C keeps a history of its own in `slot-expression-editor/history.ts`: removing a node, a fix, and a slot that was written are one step each, however much was typed in the slot. Inside a slot undo takes back what was typed there, and with nothing left it gives the slot up.
 
 ## Rules
 
@@ -81,4 +55,4 @@ What A and B share is in `designs/`:
 
 **Leaving the field formats the text.** A text that parses and was edited in the field is rewritten with its spaces set and its functions in capitals, as a spreadsheet does on Enter. A field only looked at changes nothing.
 
-**The field is built on CodeMirror.** `expression-editor/extensions.ts` lists its extensions, with those of the design where the frames go. `state.ts` holds the model and target, the analysis and the name being typed; `decorations.ts` the chips as atomic ranges, the function nodes and the marks; `completion.ts` the completion source and the argument hint; `theme.ts` the look.
+**The field is built on CodeMirror.** `expression-editor/extensions.ts` lists its extensions. `state.ts` holds the model and target, the analysis and the name being typed; `decorations.ts` the chips as atomic ranges, the function nodes and the marks; `completion.ts` the completion source and the argument hint; `theme.ts` the look.

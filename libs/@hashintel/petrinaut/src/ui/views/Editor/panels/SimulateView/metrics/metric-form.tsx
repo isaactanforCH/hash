@@ -4,10 +4,8 @@ import { Form, TextArea, TextInput } from "@hashintel/ds-components";
 import { css } from "@hashintel/ds-helpers/css";
 import { getMetricDocumentUri } from "@hashintel/petrinaut-core";
 
-import {
-  ExpressionField,
-  ExpressionFieldSwitches,
-} from "../../../../../expression-editor/expression-field";
+import { ExpressionEditor } from "../../../../../expression-editor/expression-editor";
+import { ExpressionFieldSwitches } from "../../../../../expression-editor/expression-field";
 import { CodeEditor } from "../../../../../monaco/code-editor";
 import { Section, SectionList } from "../../../../../shared/section";
 
@@ -114,7 +112,7 @@ export const MetricFormBody = ({
               />
             }
           >
-            <ExpressionField
+            <ExpressionEditor
               label="Metric expression"
               value={expression.text}
               model={expression.model}
