@@ -77,7 +77,7 @@ describe("usePetrinautMutations", () => {
     });
 
     act(() => {
-      result.current.addMetric({ id: "metric_1", code: "" });
+      result.current.addMetric({ id: "Metric1", code: "" });
       result.current.addConstraint({ id: "constraint_1", expression: "" });
       result.current.updateConstraint({
         constraintId: "constraint_1",

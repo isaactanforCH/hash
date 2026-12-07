@@ -114,7 +114,7 @@ describe("createLanguageClient diagnostics", () => {
         diagnostics: [diagnostic("lambda")],
       },
       {
-        uri: getDocumentUri("metric", "backlog"),
+        uri: getDocumentUri("metric", "Backlog"),
         diagnostics: [diagnostic("metric")],
       },
       {

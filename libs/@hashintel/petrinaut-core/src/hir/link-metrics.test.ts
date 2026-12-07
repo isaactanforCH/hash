@@ -60,13 +60,13 @@ describe("metrics read by id", () => {
     metrics: [
       // Listed before the metric it reads: the order of the list is free.
       metric(
-        "share",
-        'return metrics.total === 0 ? 0 : state.places.A.count / metrics["total"];',
+        "Share",
+        'return metrics.Total === 0 ? 0 : state.places.A.count / metrics["Total"];',
       ),
-      metric("total", "return state.places.A.count + state.places.B.count;"),
+      metric("Total", "return state.places.A.count + state.places.B.count;"),
       metric(
-        "scaled_share",
-        "const { share } = metrics; return share * parameters.scale;",
+        "ScaledShare",
+        "const { Share } = metrics; return Share * parameters.scale;",
       ),
     ],
   });
@@ -74,25 +74,25 @@ describe("metrics read by id", () => {
   it("gives a metric the value of the metrics it reads, through any depth", () => {
     const { metrics } = compilePetrinautModel({ sdcpn: counted }).run({
       initialMarking: { A: 3, B: 9 },
-      metrics: ["total", "share", "scaled_share"],
+      metrics: ["Total", "Share", "ScaledShare"],
       maxSteps: 0,
     });
-    expect(metrics).toEqual({ total: 12, share: 0.25, scaled_share: 0.5 });
+    expect(metrics).toEqual({ Total: 12, Share: 0.25, ScaledShare: 0.5 });
   });
 
   it("reports a metric that reads itself through another, at the read", () => {
     const circular = net({
       places: [place("A")],
       metrics: [
-        metric("first", "return metrics.second + 1;"),
-        metric("second", "return metrics.first + state.places.A.count;"),
-        metric("alone", "return metrics.alone;"),
+        metric("First", "return metrics.Second + 1;"),
+        metric("Second", "return metrics.First + state.places.A.count;"),
+        metric("Alone", "return metrics.Alone;"),
       ],
     });
     expect(messagesOf(circular)).toEqual([
-      "Metric `second` reads itself, through `first`.",
-      "Metric `first` reads itself, through `second`.",
-      "Metric `alone` reads itself.",
+      "Metric `Second` reads itself, through `First`.",
+      "Metric `First` reads itself, through `Second`.",
+      "Metric `Alone` reads itself.",
     ]);
   });
 
@@ -100,20 +100,20 @@ describe("metrics read by id", () => {
     const broken = net({
       places: [place("A")],
       metrics: [
-        metric("reader", "return metrics.missing;"),
-        metric("wrong", "return state.places.Nowhere.count;"),
-        metric("trusting", "return metrics.wrong;"),
+        metric("Reader", "return metrics.Missing;"),
+        metric("Wrong", "return state.places.Nowhere.count;"),
+        metric("Trusting", "return metrics.Wrong;"),
       ],
     });
     const messages = messagesOf(broken);
-    expect(messages[0]).toBe("Unknown metric `missing`.");
-    expect(messages.at(-1)).toMatch(/^Metric `wrong` does not compile: /u);
+    expect(messages[0]).toBe("Unknown metric `Missing`.");
+    expect(messages.at(-1)).toMatch(/^Metric `Wrong` does not compile: /u);
   });
 });
 
 describe("metrics read by a transition", () => {
-  const filled = metric("filled", "return state.places.Out.count;");
-  const remaining = metric("remaining", "return state.places.In.count;");
+  const filled = metric("Filled", "return state.places.Out.count;");
+  const remaining = metric("Remaining", "return state.places.In.count;");
 
   it("gives a lambda the value at the instant it is evaluated", () => {
     const model = compilePetrinautModel({
@@ -124,7 +124,7 @@ describe("metrics read by a transition", () => {
             id: "Move",
             inputArcs: [{ placeId: "In", weight: 1, type: "standard" }],
             outputArcs: [{ placeId: "Out", weight: 1 }],
-            lambdaCode: "return metrics.filled < 3;",
+            lambdaCode: "return metrics.Filled < 3;",
           }),
         ],
         metrics: [filled],
@@ -162,13 +162,13 @@ describe("metrics read by a transition", () => {
             inputArcs: [{ placeId: "In", weight: 1, type: "standard" }],
             outputArcs: [{ placeId: "Out", weight: 1 }],
             transitionKernelCode:
-              "return { Out: [{ size: metrics.remaining }] };",
+              "return { Out: [{ size: metrics.Remaining }] };",
           }),
         ],
         metrics: [
           remaining,
           metric(
-            "sizes",
+            "Sizes",
             "return state.places.Out.tokens.reduce((sum, token) => sum + token.size, 0);",
           ),
         ],
@@ -178,13 +178,13 @@ describe("metrics read by a transition", () => {
 
     const { metrics } = model.run({
       initialMarking: { In: 5, Out: [] },
-      metrics: ["sizes"],
+      metrics: ["Sizes"],
       maxSteps: 2,
       dt: 1,
       seed: 1,
     });
     // The first token is made with five waiting, the second with four.
-    expect(metrics.sizes).toBe(9);
+    expect(metrics.Sizes).toBe(9);
   });
 
   /** `In` drains into `Out` while fewer than three tokens have arrived. */
@@ -195,7 +195,7 @@ describe("metrics read by a transition", () => {
         id: "Move",
         inputArcs: [{ placeId: "In", weight: 1, type: "standard" }],
         outputArcs: [{ placeId: "Out", weight: 1 }],
-        lambdaCode: "return metrics.filled < 3;",
+        lambdaCode: "return metrics.Filled < 3;",
       }),
     ],
     metrics: [filled],
@@ -268,9 +268,9 @@ describe("metrics read by a transition", () => {
       lintHirUserCode(code, context)
         .diagnostics.filter((diagnostic) => diagnostic.severity === "error")
         .map((diagnostic) => diagnostic.message);
-    expect(messages("return metrics.remaining > 0;")).toEqual([]);
-    expect(messages("return metrics.gone > 0;")).toEqual([
-      "Unknown metric `gone`.",
+    expect(messages("return metrics.Remaining > 0;")).toEqual([]);
+    expect(messages("return metrics.Gone > 0;")).toEqual([
+      "Unknown metric `Gone`.",
     ]);
   });
 
@@ -288,7 +288,7 @@ describe("metrics read by a transition", () => {
     });
     const context = buildDynamicsContext(sdcpn, { colorId: "Sized", arity: 1 });
     expect(
-      lintHirUserCode("return { size: metrics.remaining };", context!)
+      lintHirUserCode("return { size: metrics.Remaining };", context!)
         .diagnostics[0]?.message,
     ).toMatch(/^Metrics are not available in a differential equation/u);
   });

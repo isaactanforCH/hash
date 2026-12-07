@@ -1996,33 +1996,33 @@ describe("metrics and constraints", () => {
           lambdaType: "predicate",
           inputArcs: [{ placeId: "Queue", weight: 1, type: "standard" }],
           outputArcs: [{ placeId: "Served", weight: 1 }],
-          lambdaCode: "return metrics.backlog > 0 && metrics.total < 100;",
+          lambdaCode: "return metrics.Backlog > 0 && metrics.Total < 100;",
           transitionKernelCode: "",
         },
       ],
     }),
     metrics: [
       {
-        id: "backlog",
+        id: "Backlog",
         code: '// expression: Queue.count\nreturn state.places["Queue"].count;',
       },
       {
-        id: "total",
-        code: "return metrics.backlog + state.places.Served.count;",
+        id: "Total",
+        code: "return metrics.Backlog + state.places.Served.count;",
       },
       {
-        id: "wrong",
+        id: "Wrong",
         code: "// expression: Queue.count + Nowhere\nreturn 0;",
       },
-      { id: "typed", code: "return metrics.gone;" },
+      { id: "Typed", code: "return metrics.Gone;" },
     ],
     constraints: [
       { id: "stays_short", expression: "Queue.count <= 10" },
       {
         id: "whole_run",
-        expression: "ALWAYS(total < 100, 0, 50) AND missing > 0",
+        expression: "ALWAYS(Total < 100, 0, 50) AND Missing > 0",
       },
-      { id: "no_condition", expression: "backlog + 1" },
+      { id: "no_condition", expression: "Backlog + 1" },
       { id: "draft", expression: "" },
     ],
   };
@@ -2043,19 +2043,19 @@ describe("metrics and constraints", () => {
     }));
     expect(reported).toEqual([
       {
-        item: "metric wrong",
+        item: "metric Wrong",
         at: ["Nowhere"],
         messages: ['No place, parameter or metric named "Nowhere".'],
       },
       {
-        item: "metric typed",
-        at: ["metrics.gone"],
-        messages: ["Unknown metric `gone`."],
+        item: "metric Typed",
+        at: ["metrics.Gone"],
+        messages: ["Unknown metric `Gone`."],
       },
       {
         item: "constraint whole_run",
-        at: ["missing"],
-        messages: ['No place, parameter or metric named "missing".'],
+        at: ["Missing"],
+        messages: ['No place, parameter or metric named "Missing".'],
       },
       {
         item: "constraint no_condition",
@@ -2084,7 +2084,7 @@ describe("metrics and constraints", () => {
     ).toEqual([
       [
         "transition-lambda",
-        [expect.stringContaining("Property 'total' does not exist")],
+        [expect.stringContaining("Property 'Total' does not exist")],
       ],
     ]);
   });

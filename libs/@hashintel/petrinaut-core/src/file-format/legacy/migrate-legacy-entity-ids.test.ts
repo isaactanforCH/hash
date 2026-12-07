@@ -267,24 +267,24 @@ describe("migrateLegacyEntityIds", () => {
     });
 
     expect(document.metrics.map(({ id }) => id)).toEqual([
-      "stock",
-      "worn_share",
-      "by_hand",
+      "Stock",
+      "WornShare",
+      "ByHand",
     ]);
     // The text takes the ids, and the body is lowered from the text again.
     expect(document.metrics[0]!.code).toBe(
       '// expression: RawMaterial.count * infection_rate\nreturn (state.places["RawMaterial"].count * parameters.infection_rate);',
     );
     expect(document.metrics[1]!.code.split("\n")[0]).toBe(
-      "// expression: SUM(Susceptible, .machine_damage) / stock",
+      "// expression: SUM(Susceptible, .machine_damage) / Stock",
     );
     expect(document.metrics[2]!.code).toBe(
-      "return metrics.worn_share + metrics.stock;",
+      "return metrics.WornShare + metrics.Stock;",
     );
     expect(document.constraints).toEqual([
       {
         id: "enough_stock",
-        expression: "RawMaterial.count >= 1 AND worn_share < 0.5",
+        expression: "RawMaterial.count >= 1 AND WornShare < 0.5",
       },
     ]);
     expect(migration!.unrewritten).toEqual([]);

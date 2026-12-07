@@ -112,9 +112,8 @@ describe("checkEntityIds", () => {
 
   it("counts a constraint in the namespace of the root net", () => {
     const sdcpn = net({
-      metrics: [{ id: "backlog", code: "" }],
       constraints: [
-        { id: "backlog", expression: "" },
+        { id: "arrival_rate", expression: "" },
         { id: "Stays short", expression: "" },
       ],
     });
@@ -127,16 +126,16 @@ describe("checkEntityIds", () => {
       ]),
     ).toEqual([
       [
-        "metric",
-        "backlog",
+        "parameter",
+        "arrival_rate",
         "duplicate",
-        "Metric `backlog` shares its ID with another constraint of the net. Every ID is unique there.",
+        "Parameter `arrival_rate` shares its ID with another constraint of the net. Every ID is unique there.",
       ],
       [
         "constraint",
-        "backlog",
+        "arrival_rate",
         "duplicate",
-        "Constraint `backlog` shares its ID with another metric of the net. Every ID is unique there.",
+        "Constraint `arrival_rate` shares its ID with another parameter of the net. Every ID is unique there.",
       ],
       [
         "constraint",

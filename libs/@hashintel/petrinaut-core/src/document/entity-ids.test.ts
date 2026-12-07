@@ -559,21 +559,21 @@ describe("a rename in the expressions of the document", () => {
     ...net,
     metrics: [
       {
-        id: "waiting",
+        id: "Waiting",
         code: "// expression: Queue.count * service_rate\nreturn 0;",
       },
-      { id: "longest", code: "// expression: MAX(Queue, .wait)\nreturn 0;" },
+      { id: "Longest", code: "// expression: MAX(Queue, .wait)\nreturn 0;" },
       {
-        id: "pressure",
-        code: "// expression: let wait = waiting in wait + longest\nreturn 0;",
+        id: "Pressure",
+        code: "// expression: let wait = Waiting in wait + Longest\nreturn 0;",
       },
       {
-        id: "by_hand",
-        code: "return metrics.waiting + state.places.Queue.count;",
+        id: "ByHand",
+        code: "return metrics.Waiting + state.places.Queue.count;",
       },
     ],
     constraints: [
-      { id: "short_queue", expression: "Queue.count <= 10 AND waiting < 5" },
+      { id: "short_queue", expression: "Queue.count <= 10 AND Waiting < 5" },
       {
         id: "light_load",
         expression: "Queue.sum(.wait) < 100",
@@ -594,20 +594,20 @@ describe("a rename in the expressions of the document", () => {
       from: "Queue",
       to: "Line",
     });
-    expect(expressionOf(sdcpn, "waiting")).toBe("Line.count * service_rate");
-    expect(expressionOf(sdcpn, "longest")).toBe("MAX(Line, .wait)");
+    expect(expressionOf(sdcpn, "Waiting")).toBe("Line.count * service_rate");
+    expect(expressionOf(sdcpn, "Longest")).toBe("MAX(Line, .wait)");
     // It reads the place through the metrics it reads: its text stays.
-    expect(expressionOf(sdcpn, "pressure")).toBe(
-      "let wait = waiting in wait + longest",
+    expect(expressionOf(sdcpn, "Pressure")).toBe(
+      "let wait = Waiting in wait + Longest",
     );
     expect(sdcpn.metrics!.map(({ code }) => code).join("\n")).not.toContain(
       "Queue",
     );
     expect(sdcpn.metrics![3]!.code).toBe(
-      "return metrics.waiting + state.places.Line.count;",
+      "return metrics.Waiting + state.places.Line.count;",
     );
     expect(sdcpn.constraints).toEqual([
-      { id: "short_queue", expression: "Line.count <= 10 AND waiting < 5" },
+      { id: "short_queue", expression: "Line.count <= 10 AND Waiting < 5" },
       {
         id: "light_load",
         expression: "Line.sum(.wait) < 100",
@@ -628,9 +628,9 @@ describe("a rename in the expressions of the document", () => {
       from: "wait",
       to: "delay",
     });
-    expect(expressionOf(sdcpn, "longest")).toBe("MAX(Queue, .delay)");
-    expect(expressionOf(sdcpn, "pressure")).toBe(
-      "let wait = waiting in wait + longest",
+    expect(expressionOf(sdcpn, "Longest")).toBe("MAX(Queue, .delay)");
+    expect(expressionOf(sdcpn, "Pressure")).toBe(
+      "let wait = Waiting in wait + Longest",
     );
     expect(sdcpn.constraints![1]!.expression).toBe("Queue.sum(.delay) < 100");
     expectBodiesToFollow(sdcpn);
@@ -640,17 +640,17 @@ describe("a rename in the expressions of the document", () => {
     const metric = renameEntityId(written, {
       kind: "metric",
       componentId: null,
-      from: "waiting",
-      to: "backlog_size",
+      from: "Waiting",
+      to: "BacklogSize",
     }).sdcpn;
-    expect(expressionOf(metric, "pressure")).toBe(
-      "let wait = backlog_size in wait + longest",
+    expect(expressionOf(metric, "Pressure")).toBe(
+      "let wait = BacklogSize in wait + Longest",
     );
     expect(metric.metrics![3]!.code).toBe(
-      "return metrics.backlog_size + state.places.Queue.count;",
+      "return metrics.BacklogSize + state.places.Queue.count;",
     );
     expect(metric.constraints![0]!.expression).toBe(
-      "Queue.count <= 10 AND backlog_size < 5",
+      "Queue.count <= 10 AND BacklogSize < 5",
     );
     expectBodiesToFollow(metric);
 
@@ -660,7 +660,7 @@ describe("a rename in the expressions of the document", () => {
       from: "service_rate",
       to: "rate",
     }).sdcpn;
-    expect(expressionOf(parameter, "waiting")).toBe("Queue.count * rate");
+    expect(expressionOf(parameter, "Waiting")).toBe("Queue.count * rate");
     expectBodiesToFollow(parameter);
   });
 

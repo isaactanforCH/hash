@@ -4,8 +4,8 @@
  *
  * A parameter, a token attribute and a scenario parameter are snake_case, as
  * the variables code reads them as: `parameters.<id>`, `token.<id>` and
- * `scenario.<id>`. Every other kind is PascalCase, so the case of an id says
- * which of the two it is. Code reads a place as `input.<id>`.
+ * `scenario.<id>`. A constraint is snake_case too. Every other kind is
+ * PascalCase. Code reads a place as `input.<id>`.
  */
 import { z } from "zod";
 

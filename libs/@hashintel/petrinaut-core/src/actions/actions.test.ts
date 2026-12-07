@@ -4189,17 +4189,17 @@ describe("Petrinaut core renameEntity", () => {
   test("gives a constraint an id of the root net, and carries a rename into its expression", () => {
     const instance = createInstance(queueing());
     instance.mutations.addMetric({
-      id: "line_length",
+      id: "LineLength",
       code: "// expression: Queue.count\nreturn 0;",
     });
     instance.mutations.addConstraint({
       id: "short_queue",
-      expression: "Queue.count <= 10 AND line_length < 20",
+      expression: "Queue.count <= 10 AND LineLength < 20",
     });
 
     expect(() =>
-      instance.mutations.addConstraint({ id: "line_length", expression: "" }),
-    ).toThrow("ID `line_length` already exists in the target net.");
+      instance.mutations.addConstraint({ id: "service_rate", expression: "" }),
+    ).toThrow("ID `service_rate` already exists in the target net.");
     expect(() =>
       instance.mutations.addConstraint({ id: "Short queue", expression: "" }),
     ).toThrow("snake_case");
@@ -4207,8 +4207,8 @@ describe("Petrinaut core renameEntity", () => {
     instance.mutations.renameEntity({ kind: "place", id: "Queue", to: "Line" });
     instance.mutations.renameEntity({
       kind: "metric",
-      id: "line_length",
-      to: "waiting",
+      id: "LineLength",
+      to: "Waiting",
     });
     instance.mutations.renameEntity({
       kind: "constraint",
@@ -4219,18 +4219,18 @@ describe("Petrinaut core renameEntity", () => {
     expect(instance.definition.get().constraints).toEqual([
       {
         id: "line_stays_short",
-        expression: "Line.count <= 10 AND waiting < 20",
+        expression: "Line.count <= 10 AND Waiting < 20",
       },
     ]);
     expect(instance.definition.get().metrics?.at(-1)).toEqual({
-      id: "waiting",
+      id: "Waiting",
       code: '// expression: Line.count\nreturn state.places["Line"].count;',
     });
     expect(() =>
       instance.mutations.renameEntity({
         kind: "constraint",
         id: "line_stays_short",
-        to: "waiting",
+        to: "service_rate",
       }),
     ).toThrow("another entity has that ID already");
   });

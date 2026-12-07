@@ -91,20 +91,20 @@ vi.mock("@hashintel/ds-components", async (importOriginal) => {
 afterEach(cleanup);
 
 const queueLength: Metric = {
-  id: "queue_length",
+  id: "QueueLength",
   code: '// expression: Queue.count\nreturn state.places["Queue"].count;',
 };
 
 /** A metric from a model saved before metrics were expressions. */
 const handwritten: Metric = {
-  id: "handwritten",
+  id: "Handwritten",
   code: "return state.places.Queue.count * 2;",
 };
 
 /** A metric that reads another, whose expression its body carries. */
 const doubled: Metric = {
-  id: "doubled",
-  code: '// expression: queue_length * 2\nreturn (state.places["Queue"].count * 2);',
+  id: "Doubled",
+  code: '// expression: QueueLength * 2\nreturn (state.places["Queue"].count * 2);',
 };
 
 const sdcpnContextValue: SDCPNContextValue = {
@@ -202,7 +202,7 @@ describe("MetricDrawer", () => {
     expect(button(/Cancel$/)).toBeDefined();
     expect(button(/Create$/).disabled).toBe(true);
 
-    type("ID", "throughput");
+    type("ID", "Throughput");
     // An expression that does not check keeps the metric from being made.
     type("Metric expression", "Queue.count + Nowhere");
     expect(button(/Create$/).disabled).toBe(true);
@@ -212,7 +212,7 @@ describe("MetricDrawer", () => {
     fireEvent.click(button(/Create$/));
     await waitFor(() => expect(mutations.addMetric).toHaveBeenCalledOnce());
     expect(mutations.addMetric.mock.lastCall?.[0]).toEqual({
-      id: "throughput",
+      id: "Throughput",
       code: '// expression: Queue.count + 1\nreturn (state.places["Queue"].count + 1);',
     });
     expect(onClose).toHaveBeenCalledOnce();
@@ -225,20 +225,22 @@ describe("MetricDrawer", () => {
     renderDrawer();
     type("Metric expression", "Queue.count");
 
-    type("ID", "Throughput");
+    type("ID", "throughput");
     expect(button(/Create$/).disabled).toBe(true);
     expect(
-      screen.getByText(/^The ID of a metric is written in snake_case/),
+      screen.getByText(/^The ID of a metric is written in PascalCase/),
     ).toBeDefined();
 
-    // A place of the net has the id `Queue`, and a metric has `queue_length`.
-    type("ID", "queue_length");
-    expect(button(/Create$/).disabled).toBe(true);
-    expect(
-      screen.getByText("The ID `queue_length` is taken. Every ID is unique."),
-    ).toBeDefined();
+    // A place of the net has the id `Queue`, and a metric has `QueueLength`.
+    for (const taken of ["Queue", "QueueLength"]) {
+      type("ID", taken);
+      expect(button(/Create$/).disabled).toBe(true);
+      expect(
+        screen.getByText(`The ID \`${taken}\` is taken. Every ID is unique.`),
+      ).toBeDefined();
+    }
 
-    type("ID", "queue_length_2");
+    type("ID", "QueueLength2");
     expect(button(/Create$/).disabled).toBe(false);
   });
 
@@ -257,7 +259,7 @@ describe("MetricDrawer", () => {
     expect(mutations.updateMetric.mock.calls).toEqual([
       [
         {
-          metricId: "queue_length",
+          metricId: "QueueLength",
           update: {
             code: '// expression: Queue.count + 3\nreturn (state.places["Queue"].count + 3);',
           },
@@ -265,9 +267,9 @@ describe("MetricDrawer", () => {
       ],
       [
         {
-          metricId: "doubled",
+          metricId: "Doubled",
           update: {
-            code: '// expression: queue_length * 2\nreturn ((state.places["Queue"].count + 3) * 2);',
+            code: '// expression: QueueLength * 2\nreturn ((state.places["Queue"].count + 3) * 2);',
           },
         },
       ],
@@ -277,7 +279,7 @@ describe("MetricDrawer", () => {
 
     fireEvent.click(button(/Delete$/));
     expect(mutations.removeMetric).toHaveBeenCalledExactlyOnceWith({
-      metricId: "queue_length",
+      metricId: "QueueLength",
     });
     expect(onClose).toHaveBeenCalledTimes(2);
   });
@@ -286,17 +288,17 @@ describe("MetricDrawer", () => {
     const { onClose } = renderDrawer(queueLength);
 
     // The id of another metric is not free, and the metric's own is.
-    type("ID", "doubled");
+    type("ID", "Doubled");
     expect(button(/Save$/).disabled).toBe(true);
-    type("ID", "queue_length");
+    type("ID", "QueueLength");
     expect(button(/Save$/).disabled).toBe(true);
 
-    type("ID", "backlog");
+    type("ID", "Backlog");
     type("Metric expression", "Queue.count + 3");
     fireEvent.click(button(/Save$/));
     await waitFor(() =>
       expect(mutations.updateMetric).toHaveBeenCalledWith({
-        metricId: "backlog",
+        metricId: "Backlog",
         update: {
           code: '// expression: Queue.count + 3\nreturn (state.places["Queue"].count + 3);',
         },
@@ -304,8 +306,8 @@ describe("MetricDrawer", () => {
     );
     expect(mutations.renameEntity).toHaveBeenCalledExactlyOnceWith({
       kind: "metric",
-      id: "queue_length",
-      to: "backlog",
+      id: "QueueLength",
+      to: "Backlog",
     });
     expect(mutations.renameEntity.mock.invocationCallOrder[0]).toBeLessThan(
       mutations.updateMetric.mock.invocationCallOrder[0]!,
@@ -317,7 +319,7 @@ describe("MetricDrawer", () => {
     mutations.renameEntity.mockReturnValue(false);
     const { onClose } = renderDrawer(queueLength);
 
-    type("ID", "backlog");
+    type("ID", "Backlog");
     fireEvent.click(button(/Save$/));
     await waitFor(() => expect(mutations.renameEntity).toHaveBeenCalledOnce());
     expect(mutations.updateMetric).not.toHaveBeenCalled();
@@ -338,7 +340,7 @@ describe("MetricDrawer", () => {
 
     fireEvent.click(button(/Delete$/));
     expect(mutations.removeMetric).toHaveBeenCalledExactlyOnceWith({
-      metricId: "handwritten",
+      metricId: "Handwritten",
     });
   });
 });
