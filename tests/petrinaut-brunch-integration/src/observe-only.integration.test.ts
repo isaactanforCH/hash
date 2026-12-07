@@ -18,15 +18,26 @@ import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { loadBuiltBrunchApplication } from "@apps/brunch-agent/testing/load-built-application";
 import {
   agentOwnershipHeaders,
+  browserToolFacts,
   flueConversationIdWeb,
 } from "@hashintel/brunch-agent";
-import { createInBandBrowserCalls } from "@hashintel/brunch-agent/client";
+import {
+  canonicalPetrinautClientToolNames,
+  createConversationStore,
+  createFlueConversationBackend,
+  createInBandBrowserCalls,
+  selectConversationStateView,
+} from "@hashintel/brunch-agent/client";
 import { installFauxProvider } from "@local/pi-faux-providers/install-faux-provider";
 
 import type {
   AgentConversationObservationSnapshot,
   FlueConversationMessage,
 } from "@flue/sdk";
+import type {
+  ConversationCommand,
+  ConversationEvent,
+} from "@hashintel/brunch-agent/client";
 
 process.env.BRUNCH_CHAT_MODEL = "openai/faux-model";
 process.env.BRUNCH_CHAT_THINKING = "low";
@@ -731,3 +742,152 @@ test("a retried model attempt, aborting a call whose part leaves the observed re
   expect(settlement.outcome).toBe("completed");
   expect(finalText(conversation)).toBe("Read after the retry.");
 }, 60_000);
+
+test("the conversation store carries one send and one browser call to a settled turn", async () => {
+  const conversation = await conversationFor("store");
+  faux.setResponses([
+    fauxAssistantMessage(
+      [fauxToolCall("readNetOutline", {}, { id: "o8-outline" })],
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage([fauxText("The net is empty.")]),
+  ]);
+  const sendSpy = vi.spyOn(conversation.client, "send");
+  const waitSpy = vi.spyOn(conversation.client, "wait");
+  const readSpy = vi.spyOn(conversation.client, "read");
+  const backend = createFlueConversationBackend({
+    client: conversation.client,
+    liveToolStream: {
+      headers: agentOwnershipHeaders(conversation.identity),
+      fetch: conversation.fetch,
+    },
+    tools: { clientToolNames: canonicalPetrinautClientToolNames },
+    actorKey: conversation.identity.actorKey,
+    fetch: conversation.fetch,
+    binding: conversation.binding,
+    browserCalls: {
+      metadataFor: () => undefined,
+      prepareInput: () => {},
+      admit: async () => ({ admitted: true }),
+      acceptsRevision: () => true,
+    },
+  });
+  const steps: {
+    readonly at: number;
+    readonly event: ConversationEvent;
+    readonly commands: readonly ConversationCommand[];
+  }[] = [];
+  const executed: string[] = [];
+  const reported: unknown[] = [];
+  const store = createConversationStore({
+    backend,
+    tools: {
+      runsInBrowser: (toolName) => browserToolFacts(toolName).automatic,
+    },
+    execute: async (call) => {
+      executed.push(call.toolCallId);
+      return outline;
+    },
+    report: (error) => reported.push(error),
+    onStep: (event, commands) => steps.push({ at: now(), event, commands }),
+  });
+  try {
+    await vi.waitFor(
+      () => expect(store.getState().observation.phase).toBe("absent"),
+      { timeout: 5_000, interval: 10 },
+    );
+    const messageId = `page-message-${crypto.randomUUID()}`;
+    store.dispatch({ type: "sendRequested", messageId, text: "Read the net." });
+    const settlement = await vi.waitFor(
+      () => {
+        const entry = store
+          .getState()
+          .observation.record?.settlements.find(({ submissionId }) =>
+            store.getState().submissionsStartedHere.has(submissionId),
+          );
+        if (entry === undefined) {
+          throw new Error("The store's submission has not settled.");
+        }
+        return entry;
+      },
+      { timeout: 20_000, interval: 10 },
+    );
+
+    const commandsOf = (type: ConversationCommand["type"]) =>
+      steps.flatMap((step) =>
+        step.commands
+          .filter((command) => command.type === type)
+          .map((command) => ({ event: step.event.type, command })),
+      );
+    expect(sendSpy).toHaveBeenCalledOnce();
+    expect(waitSpy).not.toHaveBeenCalled();
+    expect(readSpy).not.toHaveBeenCalled();
+    expect(commandsOf("submit")).toHaveLength(1);
+    const admitted = steps.find((step) => step.event.type === "sendAdmitted");
+    expect(admitted?.event).toEqual({
+      type: "sendAdmitted",
+      messageId,
+      submissionId: settlement.submissionId,
+    });
+
+    // Started once, by the record showing the call waiting.
+    expect(commandsOf("startCall")).toEqual([
+      {
+        event: "observed",
+        command: {
+          type: "startCall",
+          call: {
+            toolCallId: "o8-outline",
+            toolName: "readNetOutline",
+            submissionId: settlement.submissionId,
+            input: {},
+          },
+        },
+      },
+    ]);
+    // Claimed (after any polls the server answered before it issued the
+    // call), run, and its result posted, once each.
+    expect(
+      wireFor(conversation, "o8-outline")
+        .filter(({ method, status }) => method !== "GET" || status !== 404)
+        .map(({ method, status }) => [method, status]),
+    ).toEqual([
+      ["GET", 200],
+      ["POST", 200],
+    ]);
+    expect(executed).toEqual(["o8-outline"]);
+    expect(reported).toEqual([]);
+    expect(settlement.outcome).toBe("completed");
+    expect(faux.getPendingResponseCount()).toBe(0);
+
+    const state = store.getState();
+    expect(state.sends).toEqual([]);
+    const view = selectConversationStateView(state);
+    expect(view.isRunning).toBe(false);
+    expect(view.calls).toEqual({ "o8-outline": { status: "done" } });
+    const userMessages = view.messages.filter(
+      (message) => message.role === "user",
+    );
+    expect(userMessages).toHaveLength(1);
+    expect(userMessages[0]?.parts).toMatchObject([
+      { type: "text", text: "Read the net." },
+    ]);
+    const reply = view.messages.at(-1);
+    expect(reply).toMatchObject({
+      role: "assistant",
+      status: { type: "complete" },
+    });
+    expect(reply?.parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          toolCallId: "o8-outline",
+          state: "output-available",
+        }),
+        expect.objectContaining({ type: "text", text: "The net is empty." }),
+      ]),
+    );
+  } finally {
+    store.close();
+    backend.close();
+  }
+}, 30_000);
