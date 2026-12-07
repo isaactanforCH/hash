@@ -9,7 +9,13 @@
  */
 
 import { useAui } from "@assistant-ui/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 
 import {
   useAssistantPanel,
@@ -27,7 +33,10 @@ import {
   AiAssistantEditorApiContext,
   type AiAssistantEditorApi,
 } from "./ai-assistant-panel/editor-api";
-import { usePanelConversation } from "./ai-assistant-panel/use-panel-conversation";
+import {
+  usePanelConversation,
+  type ComposerHandle,
+} from "./ai-assistant-panel/use-panel-conversation";
 import { LocalToolCallAuthorityContext } from "./local-tool-call-authority";
 import { VoiceSessionProvider } from "./voice-session/provider";
 
@@ -61,27 +70,21 @@ interface AiAssistantPanelProps {
 }
 
 /**
- * Hands its children the conversation runtime's Send and Stop, which reach the
- * source's `send` and `stop` in the caller's tick. Stop is only offered while
- * the view's `mayStop` holds, since `cancelRun` throws without it.
+ * Gives the bridge, which runs above the provider, the composer's text. It
+ * binds for the provider's whole life, so a write is dropped only before the
+ * provider's first commit or after it unmounts.
  */
-const WithRuntimeSendAndStop = ({
-  children,
-}: {
-  children: (runtime: {
-    send: (text: string) => void;
-    stop: () => void;
-  }) => ReactNode;
-}) => {
+const ComposerHandleBinder = ({ ref }: { ref: Ref<ComposerHandle> }) => {
   const aui = useAui();
-  return children({
-    send: (text) => {
-      aui.thread().append(text);
-    },
-    stop: () => {
-      aui.thread().cancelRun();
-    },
-  });
+  useImperativeHandle(
+    ref,
+    () => ({
+      getText: () => aui.composer().getState().text,
+      setText: (text) => aui.composer().setText(text),
+    }),
+    [aui],
+  );
+  return null;
 };
 
 const ConversationAiAssistantPanel = ({
@@ -98,7 +101,7 @@ const ConversationAiAssistantPanel = ({
   // The panel owns open state. Voice runs inside the open panel; the plugin
   // panel has no compact dock (FE-2046).
   const { isOpen: isAiAssistantOpen } = useAssistantPanel();
-  const { source, panel } = usePanelConversation({
+  const { source, composerHandleRef, panel } = usePanelConversation({
     aiAssistant,
     api,
     initialMessage,
@@ -224,13 +227,10 @@ const ConversationAiAssistantPanel = ({
       .map(({ toolName }) => toolName),
   );
 
-  // The typed composer's Send and Stop go through the conversation runtime;
-  // every other send (offered answers, chips, retries, Ledger comments, Voice,
-  // the initial message) stays a host path for now.
-  const renderContents = (runtime: {
-    send: (text: string) => void;
-    stop: () => void;
-  }) => (
+  // The composer's Send and Stop go through the conversation runtime; every
+  // other send (offered answers, chips, retries, Ledger comments, the initial
+  // message) stays a host path for now.
+  const contents = (
     <AiAssistantContents
       additionalTab={aiAssistant.additionalTab}
       headerActions={aiAssistant.headerActions}
@@ -246,7 +246,6 @@ const ConversationAiAssistantPanel = ({
       experimentStates={panel.experimentStates}
       hostExperimentRunning={panel.hostExperimentRunning}
       onCancelExperiment={panel.onCancelExperiment}
-      input={panel.input}
       interactiveTools={aiAssistant.interactiveTools}
       isOpen={isAiAssistantOpen}
       hostAttentionCount={hostAttentionCount}
@@ -257,7 +256,6 @@ const ConversationAiAssistantPanel = ({
       messages={withoutBrowserResultMetadata(panel.displayMessages)}
       renderSystemMessage={aiAssistant.renderSystemMessage}
       onClearMessages={panel.onClearMessages}
-      onInputChange={panel.onInputChange}
       onInteractiveToolSubmit={panel.onInteractiveToolSubmit}
       onHostTabSelectedChange={setHostTabSelected}
       onSelectToolTarget={revealInEditor}
@@ -269,17 +267,6 @@ const ConversationAiAssistantPanel = ({
       }}
       onRetryPrompt={(prompt) => {
         panel.submitUserText(prompt, "message", true);
-      }}
-      onStop={() => {
-        // Through the runtime to `stopComposer`, which flags the deliberate
-        // stop, then aborts. The actual settling of the partial transcript and
-        // the "Response stopped" note happen in `onFinish`, once the SDK has
-        // fully unwound the stream — finalizing here would race the chunks the
-        // SDK is still flushing.
-        runtime.stop();
-      }}
-      onSubmit={() => {
-        runtime.send(panel.input);
       }}
       promptChips={promptChips}
       primaryAttention={primaryAttention}
@@ -298,7 +285,8 @@ const ConversationAiAssistantPanel = ({
       }}
     >
       <ConversationRuntimeProvider source={source}>
-        <WithRuntimeSendAndStop>{renderContents}</WithRuntimeSendAndStop>
+        <ComposerHandleBinder ref={composerHandleRef} />
+        {contents}
       </ConversationRuntimeProvider>
     </LocalToolCallAuthorityContext>
   );

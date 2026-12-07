@@ -92,6 +92,12 @@ import type { OnInteractiveToolSubmit } from "./ai-assistant-contents/tool-list"
 import type { AiAssistantEditorApi } from "./editor-api";
 import type { PetrinautAiMessage, PetrinautAiTransport } from "./types";
 
+/** The composer's text, reached from above `ConversationRuntimeProvider`. */
+export type ComposerHandle = {
+  readonly getText: () => string;
+  readonly setText: (text: string) => void;
+};
+
 type PetrinautAiToolCall = Parameters<
   ChatOnToolCallCallback<PetrinautAiMessage>
 >[0]["toolCall"];
@@ -645,7 +651,22 @@ export const usePanelConversation = ({
     [errorTrackerRef],
   );
 
-  const [input, setInput] = useState("");
+  // assistant-ui's composer holds the draft. The bridge, above its provider,
+  // reads and writes it through this handle, which a component under the
+  // provider fills for the provider's whole life.
+  const composerHandleRef = useRef<ComposerHandle | null>(null);
+  const setInput = useCallback(
+    (value: string | ((current: string) => string)) => {
+      // Unbound only before the provider's first commit or after it unmounts,
+      // when there is no draft to write.
+      const handle = composerHandleRef.current;
+      if (handle === null) return;
+      handle.setText(
+        typeof value === "function" ? value(handle.getText()) : value,
+      );
+    },
+    [],
+  );
   const [voiceActive, setVoiceActiveState] = useState(false);
   const voiceActiveRef = useRef(false);
   const [voiceHandoffPending, setVoiceHandoffPending] = useState(false);
@@ -2155,6 +2176,7 @@ export const usePanelConversation = ({
     [
       composerSubmissionStateRef,
       reportOperationalFailure,
+      setInput,
       setStopRequested,
       setUnadmittedUserMessageId,
     ],
@@ -2381,7 +2403,7 @@ export const usePanelConversation = ({
           setComposerFocusRequest((request) => request + 1);
         });
     },
-    [selectInteractionMode, setVoiceActive, submitText],
+    [selectInteractionMode, setInput, setVoiceActive, submitText],
   );
 
   useEffect(() => {
@@ -2425,6 +2447,7 @@ export const usePanelConversation = ({
     isAiAssistantOpen,
     onInitialMessageConsumed,
     selectInteractionMode,
+    setInput,
     setStopRequested,
     submitUserText,
   ]);
@@ -2645,7 +2668,10 @@ export const usePanelConversation = ({
       return currentStatus === "submitted" || currentStatus === "streaming";
     },
     refuseBusySend: () => setStreamError(busySubmissionRefusal()),
-    submitTypedText: (text) => submitUserText(text),
+    // The composer cleared its text when it sent, and text typed since is a
+    // new draft: the bridge doesn't clear it again once the send is accepted.
+    // A failed send still restores the text.
+    submitTypedText: (text) => submitUserText(text, "auto", true),
     stop: () => {
       void stopComposer();
     },
@@ -2689,6 +2715,7 @@ export const usePanelConversation = ({
 
   return {
     source: sourceStore.source,
+    composerHandleRef,
     panel: {
       composerControl,
       composerFocusRequest,
@@ -2698,13 +2725,11 @@ export const usePanelConversation = ({
       error: streamError ?? error,
       experimentStates,
       hostExperimentRunning: hostExperimentReport?.running ?? false,
-      input,
       inputMode: interactionMode,
       messages,
       noReply,
       onCancelExperiment: cancelExperiment,
       onClearMessages,
-      onInputChange: setInput,
       onInputModeChange: selectInteractionMode,
       onInteractiveToolSubmit,
       status,
