@@ -29,19 +29,27 @@ export const dslDeclarationKinds = [
 export type DslDeclarationKind = (typeof dslDeclarationKinds)[number];
 
 /** How a property writes its value. */
-export type DslValueForm = "text" | "number" | "word" | "code" | "codeOrNumber";
+export type DslValueForm =
+  | "text"
+  | "number"
+  | "word"
+  | "color"
+  | "code"
+  | "codeOrNumber";
 
 /**
- * The optional properties of each declaration, written in its block, with
- * the form of the value each takes. The parser, the completion and the
- * highlighting all read this table.
+ * The optional properties of each declaration, with the form of the value
+ * each takes. A token type writes its properties in square brackets on its
+ * line, as `[color: #3b82f6]`, because its block holds its dimensions. Every
+ * other declaration writes them in its block, as `capacity 10`. The parser,
+ * the completion and the highlighting all read this table.
  */
 export const dslProperties: Record<
   DslDeclarationKind,
   Readonly<Record<string, DslValueForm>>
 > = {
   net: { description: "text" },
-  type: { color: "text", description: "text" },
+  type: { color: "color", description: "text" },
   parameter: { type: "word", name: "text" },
   place: { type: "word", capacity: "number", description: "text" },
   transition: {
@@ -70,17 +78,23 @@ export const dslDeclarationLabels: Record<DslDeclarationKind, string> = {
 /** The words before an input place that say how the transition reads it. */
 export const dslArcModes = ["read", "inhibit"] as const;
 
-/** The types an attribute of a token type takes. */
-export const dslAttributeTypes = [
-  "real",
-  "integer",
-  "boolean",
-  "uuid",
-  "string",
+/** The types a dimension of a token type takes. */
+export const dslDimensionTypes = [
+  "Real",
+  "Integer",
+  "Boolean",
+  "Uuid",
+  "String",
 ] as const;
 
+export type DslDimensionType = (typeof dslDimensionTypes)[number];
+
 /** The types a parameter takes. */
-export const dslParameterTypes = ["real", "integer", "boolean"] as const;
+export const dslParameterTypes = [
+  "Real",
+  "Integer",
+  "Boolean",
+] as const satisfies readonly DslDimensionType[];
 
 /** The properties whose value is a TypeScript function body. */
 export const dslCodeProperties = ["rate", "guard", "kernel"] as const;
@@ -90,6 +104,8 @@ export type DslText = Span & { kind: "text"; value: string };
 /** `text` is the number as it is written. */
 export type DslNumber = Span & { kind: "number"; value: number; text: string };
 export type DslBoolean = Span & { kind: "boolean"; value: boolean };
+/** A colour as it is written: `#` and what follows it. */
+export type DslColor = Span & { kind: "color"; value: string };
 
 /** A TypeScript function body between braces. */
 export type DslCode = Span & {
@@ -108,7 +124,7 @@ export type DslRow = Span & {
 /** The tokens a scenario puts in a place with a token type. */
 export type DslRows = Span & { kind: "rows"; rows: DslRow[] };
 
-export type DslValue = DslWord | DslText | DslNumber | DslCode;
+export type DslValue = DslWord | DslText | DslNumber | DslColor | DslCode;
 
 export type DslProperty = Span & {
   key: DslWord;
@@ -130,7 +146,8 @@ export type DslArcs = Span & {
   arrow: Span;
 };
 
-export type DslAttribute = Span & { name: DslWord; type: DslWord | null };
+/** One value a token of a type carries, as `age: Real`. */
+export type DslDimension = Span & { name: DslWord; type: DslWord | null };
 
 /** What a scenario sets: the tokens of a place, or the value of a parameter. */
 export type DslAssignment = Span & {
@@ -156,9 +173,10 @@ export type DslNetDeclaration = DeclarationBase<"net"> & {
 };
 
 export type DslTypeDeclaration = DeclarationBase<"type"> & {
-  attributes: DslAttribute[];
-  /** From `(` to past `)`. Null for a type with no attribute. */
-  attributeList: Span | null;
+  /** What each of its tokens carries, written in its block. */
+  dimensions: DslDimension[];
+  /** From `[` to past `]`. Null for a type that sets no property. */
+  brackets: (Span & { closed: boolean }) | null;
 };
 
 export type DslParameterDeclaration = DeclarationBase<"parameter"> & {

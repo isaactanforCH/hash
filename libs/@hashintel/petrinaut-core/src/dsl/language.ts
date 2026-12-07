@@ -7,12 +7,15 @@
  * Every token name is one Monaco's stock themes colour (`keyword`, `key`,
  * `type`, `variable`, `string`, `number`, `comment`), so a host defines no
  * theme rule for the language.
+ *
+ * A colour is `number.hex`. The swatch beside it is Monaco's own: its
+ * editor marks every `#rrggbb` of a text.
  */
 import {
   dslArcModes,
-  dslAttributeTypes,
   dslCodeProperties,
   dslDeclarationKinds,
+  dslDimensionTypes,
   dslFileExtension,
   dslProperties,
 } from "./syntax";
@@ -123,13 +126,27 @@ export const dslMonarchLanguage: DslMonarchLanguage = {
         /\b(metric|constraint)\b/u,
         { token: "keyword.declaration", next: "@expressionHead" },
       ],
+      // A token type with its properties in square brackets.
+      [
+        /\b(type)(\s+)([A-Za-z_][A-Za-z0-9_]*)(\s*)(\[)/u,
+        [
+          "keyword.declaration",
+          "white",
+          "type.identifier",
+          "white",
+          { token: "delimiter.square", next: "@brackets" },
+        ],
+      ],
+      // A name before a colon is a dimension, whatever property it is
+      // called like: `name: String`.
+      [/[a-z_][A-Za-z0-9_]*(?=\s*:)/u, "variable"],
       [
         new RegExp(`\\b(?:${words(dslDeclarationKinds)})\\b`, "u"),
         "keyword.declaration",
       ],
       [new RegExp(`\\b(?:${words(propertyKeys)})\\b`, "u"), "key.property"],
       [new RegExp(`\\b(?:${words(dslArcModes)})\\b`, "u"), "keyword.flow.mode"],
-      [new RegExp(`\\b(?:${words(dslAttributeTypes)})\\b`, "u"), "type"],
+      [new RegExp(`\\b(?:${words(dslDimensionTypes)})\\b`, "u"), "type"],
       [/\b(?:true|false)\b/u, "keyword.constant"],
       [/"(?:[^"\\]|\\.)*"?/u, "string"],
       [/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/u, "number"],
@@ -140,6 +157,27 @@ export const dslMonarchLanguage: DslMonarchLanguage = {
       [/[a-z_][A-Za-z0-9_]*/u, "variable"],
       [/[,:=]/u, "delimiter"],
       [/\s+/u, "white"],
+    ],
+    // The properties of a token type: `[key: value, …]`. As in the parser,
+    // the brackets close on their line.
+    brackets: [
+      endsWithItsLine,
+      [/\/\/.*$/u, "comment", "@popall"],
+      [/\]/u, "delimiter.square", "@pop"],
+      [/\{/u, { token: "@rematch", next: "@pop" }],
+      [
+        new RegExp(
+          `\\b(?:${words(Object.keys(dslProperties.type))})\\b(?=\\s*:)`,
+          "u",
+        ),
+        "key.property",
+      ],
+      [/#[0-9A-Za-z]*/u, "number.hex"],
+      [/"(?:[^"\\]|\\.)*"?/u, "string"],
+      [/[,:]/u, "delimiter"],
+      [/\s+/u, "white"],
+      [/[A-Za-z_][A-Za-z0-9_]*/u, "variable"],
+      [/./u, ""],
     ],
     codeBlock: [
       [

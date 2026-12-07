@@ -12,10 +12,10 @@ import {
   listWords,
   type DslArcs,
   type DslArcTerm,
-  type DslAttribute,
   type DslAssignment,
   type DslBoolean,
   type DslCode,
+  type DslColor,
   type DslDeclaration,
   type DslDeclarationKind,
   type DslDiagnostic,
@@ -40,6 +40,7 @@ import {
 
 const wordPattern = /[A-Za-z_][A-Za-z0-9_]*/y;
 const numberPattern = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+const colorPattern = /#[0-9A-Za-z]*/y;
 
 /** A function body as the model keeps it: its lines without their shared indentation. */
 const dedent = (raw: string): string => {
@@ -65,6 +66,7 @@ const valueFormHints: Record<DslValueForm, string> = {
   text: 'a text in double quotes, as in "…"',
   number: "a number",
   word: "a name",
+  color: "a color written `#rrggbb`, as in `#3b82f6`",
   code: "a function body between braces, as in { return true; }",
   codeOrNumber:
     "a number, or a function body between braces, as in { return 1; }",
@@ -198,6 +200,18 @@ export const parseDsl = (text: string): DslParseResult => {
     return { kind: "text", from, to: position, value };
   };
 
+  /** A colour: `#` and the letters and digits after it. */
+  const readColor = (): DslColor | null => {
+    colorPattern.lastIndex = position;
+    const match = colorPattern.exec(text);
+    if (!match) {
+      return null;
+    }
+    const from = position;
+    position += match[0].length;
+    return { kind: "color", from, to: position, value: match[0] };
+  };
+
   const readBoolean = (): DslBoolean | null => {
     const word = peekWord();
     if (word?.text !== "true" && word?.text !== "false") {
@@ -296,6 +310,8 @@ export const parseDsl = (text: string): DslParseResult => {
         return readNumber();
       case "word":
         return readWord();
+      case "color":
+        return readColor();
       case "code":
         return text[position] === "{" ? readCode() : null;
       case "codeOrNumber":
@@ -303,7 +319,15 @@ export const parseDsl = (text: string): DslParseResult => {
     }
   };
 
-  const readProperty = (declaration: DslDeclaration, key: DslWord): void => {
+  /**
+   * The value of the property `key`, the caret after the key. `recover`
+   * skips what stands where the value is missing.
+   */
+  const readProperty = (
+    declaration: DslDeclaration,
+    key: DslWord,
+    recover: () => void = skipLine,
+  ): void => {
     const form = dslProperties[declaration.kind][key.text]!;
     if (
       declaration.properties.some((property) => property.key.text === key.text)
@@ -314,7 +338,7 @@ export const parseDsl = (text: string): DslParseResult => {
     const value = readValue(form);
     if (value === null) {
       error(key, `\`${key.text}\` takes ${valueFormHints[form]}.`);
-      skipLine();
+      recover();
     }
     declaration.properties.push({
       from: key.from,
@@ -375,6 +399,96 @@ export const parseDsl = (text: string): DslParseResult => {
       readProperty(declaration, word);
     } else {
       unknownProperty(declaration, word);
+    }
+  };
+
+  /** To what ends a property in square brackets: `,`, `]`, or the line. */
+  const skipBracketEntry = (): void => {
+    while (
+      !atEnd() &&
+      !",]{\n".includes(text[position]!) &&
+      !text.startsWith("//", position)
+    ) {
+      if (text[position] === '"') {
+        skipQuoted('"');
+      } else {
+        position += 1;
+      }
+    }
+  };
+
+  /**
+   * The properties a declaration writes in square brackets, the caret on
+   * the opening one: `[key: value, …]`. They close on the line they open on.
+   */
+  const readBrackets = (
+    declaration: DslDeclaration,
+  ): NonNullable<DslTypeDeclaration["brackets"]> => {
+    const from = position;
+    const label = dslDeclarationLabels[declaration.kind];
+    let separated = true;
+    position += 1;
+    for (;;) {
+      skipInline();
+      const character = text[position];
+      if (character === "]") {
+        position += 1;
+        return { from, to: position, closed: true };
+      }
+      if (
+        character === undefined ||
+        character === "\n" ||
+        character === "{" ||
+        text.startsWith("//", position)
+      ) {
+        error(
+          { from, to: from + 1 },
+          "This `[` is not closed on its line: add `]`.",
+        );
+        return { from, to: position, closed: false };
+      }
+      if (character === ",") {
+        position += 1;
+        separated = true;
+        continue;
+      }
+      if (!separated) {
+        error(
+          { from: position, to: position + 1 },
+          "Two properties in square brackets are separated by `,`.",
+        );
+      }
+      separated = false;
+      const start = position;
+      const key = readWord();
+      if (key === null) {
+        skipBracketEntry();
+        position = Math.max(position, start + 1);
+        error(
+          { from: start, to: position },
+          "A property is written `key: value`, as in `color: #3b82f6`.",
+        );
+        continue;
+      }
+      if (!isProperty(declaration.kind, key.text)) {
+        error(
+          key,
+          `\`${key.text}\` is not a property of a ${label}. A ${label} takes ${listWords(Object.keys(dslProperties[declaration.kind]))}.`,
+        );
+        skipBracketEntry();
+        continue;
+      }
+      skipInline();
+      if (text[position] !== ":") {
+        error(
+          key,
+          `A property in square brackets takes a colon, as in \`${key.text}: …\`.`,
+        );
+        skipBracketEntry();
+        continue;
+      }
+      position += 1;
+      readProperty(declaration, key, skipBracketEntry);
     }
   };
 
@@ -448,7 +562,7 @@ export const parseDsl = (text: string): DslParseResult => {
       if (key === null) {
         error(
           { from, to: position },
-          "A token is written `{ attribute: value }`.",
+          "A token is written `{ dimension: value }`.",
         );
         break;
       }
@@ -487,7 +601,7 @@ export const parseDsl = (text: string): DslParseResult => {
       if (text[position] !== "{") {
         error(
           { from, to: from + 1 },
-          "The tokens of a place are written `[{ attribute: value }, …]`, and this list is not closed.",
+          "The tokens of a place are written `[{ dimension: value }, …]`, and this list is not closed.",
         );
         break;
       }
@@ -507,7 +621,7 @@ export const parseDsl = (text: string): DslParseResult => {
     if (value === null) {
       error(
         target,
-        `\`${target.text}\` takes a number, true or false, or the tokens of a place as \`[{ attribute: value }]\`.`,
+        `\`${target.text}\` takes a number, true or false, or the tokens of a place as \`[{ dimension: value }]\`.`,
       );
       skipLine();
     }
@@ -601,59 +715,44 @@ export const parseDsl = (text: string): DslParseResult => {
     properties: [],
   });
 
-  /** The attributes of a token type, the caret on the opening parenthesis. */
-  const readAttributes = (): Pick<
-    DslTypeDeclaration,
-    "attributes" | "attributeList"
-  > => {
-    const from = position;
-    const attributes: DslAttribute[] = [];
-    position += 1;
-    for (;;) {
-      skipTrivia();
-      const character = text[position];
-      if (character === ")") {
-        position += 1;
-        break;
-      }
-      if (
-        character === undefined ||
-        character === "{" ||
-        character === "}" ||
-        character === "="
-      ) {
-        error({ from, to: from + 1 }, "This `(` is never closed.");
-        break;
-      }
-      const name = readWord();
-      if (name === null) {
-        error(
-          { from: position, to: position + 1 },
-          "An attribute is written `name: type`, as in `wait: real`.",
-        );
-        position += 1;
-        continue;
-      }
-      skipTrivia();
-      let type: DslWord | null = null;
-      if (text[position] === ":") {
-        position += 1;
-        skipTrivia();
-        type = readWord();
-      }
-      if (type === null) {
+  /** One dimension of a token type, in its block: `name: Type`. */
+  const readDimensionEntry = (type: DslTypeDeclaration) => (): void => {
+    const name = readWord();
+    if (name === null) {
+      return;
+    }
+    const written = `A dimension is written \`name: Type\`, as in \`${name.text}: Real\`.`;
+    skipInline();
+    if (text[position] !== ":") {
+      if (isProperty("type", name.text)) {
         error(
           name,
-          `An attribute is written \`name: type\`, as in \`${name.text}: real\`.`,
+          `\`${name.text}\` is a property of the token type. It goes in square brackets after the ID, as in \`type ${type.name?.text ?? "Name"} [${name.text}: …]\`.`,
         );
+      } else {
+        error(name, written);
+        type.dimensions.push({
+          from: name.from,
+          to: name.to,
+          name,
+          type: null,
+        });
       }
-      attributes.push({ from: name.from, to: position, name, type });
-      skipTrivia();
-      if (text[position] === ",") {
-        position += 1;
-      }
+      skipLine();
+      return;
     }
-    return { attributes, attributeList: { from, to: position } };
+    position += 1;
+    skipInline();
+    const kind = readWord();
+    if (kind === null) {
+      error(name, written);
+      skipLine();
+    }
+    type.dimensions.push({ from: name.from, to: position, name, type: kind });
+    skipInline();
+    if (text[position] === ",") {
+      position += 1;
+    }
   };
 
   /** What stands after the head of a declaration, on its line, is not read. */
@@ -670,9 +769,12 @@ export const parseDsl = (text: string): DslParseResult => {
     }
     if (position > from) {
       const { keyword, name } = declaration;
+      const head = `${keyword.text}${name ? ` ${name.text}` : ""}`;
       error(
         { from, to: position },
-        `This is not read on the line of a ${dslDeclarationLabels[declaration.kind]}. Its properties go in a block: \`${keyword.text}${name ? ` ${name.text}` : ""} { … }\`.`,
+        declaration.kind === "type"
+          ? `This is not read on the line of a token type. Its properties go in square brackets and its dimensions in a block: \`${head} [color: #3b82f6] { age: Real }\`.`
+          : `This is not read on the line of a ${dslDeclarationLabels[declaration.kind]}. Its properties go in a block: \`${head} { … }\`.`,
       );
     }
   };
@@ -694,16 +796,17 @@ export const parseDsl = (text: string): DslParseResult => {
         break;
       }
       case "type": {
-        const name = readName(keyword);
-        skipInline();
         const type: DslTypeDeclaration = {
-          ...base("type", keyword, name),
-          ...(text[position] === "("
-            ? readAttributes()
-            : { attributes: [], attributeList: null }),
+          ...base("type", keyword, readName(keyword)),
+          dimensions: [],
+          brackets: null,
         };
+        skipInline();
+        if (text[position] === "[") {
+          type.brackets = readBrackets(type);
+        }
         declaration = type;
-        readEntry = readPropertyEntry(type);
+        readEntry = readDimensionEntry(type);
         break;
       }
       case "parameter": {

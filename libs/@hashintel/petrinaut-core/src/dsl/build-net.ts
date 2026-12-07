@@ -9,7 +9,7 @@ import { expressionModelOfNet } from "../expression/net-model";
 import { validateEntityId, type EntityIdKind } from "../validation/entity-id";
 import { createUserKeyedRecord, defineOwn } from "../validation/record-keys";
 import {
-  dslAttributeTypes,
+  dslDimensionTypes,
   dslParameterTypes,
   listWords,
   propertyOf,
@@ -17,6 +17,7 @@ import {
   type DslDeclaration,
   type DslDeclarationKind,
   type DslDiagnostic,
+  type DslDimensionType,
   type DslDocument,
   type DslExpressionDeclaration,
   type DslRows,
@@ -66,7 +67,21 @@ const arcTypes: Record<string, InputArc["type"]> = {
   inhibit: "inhibitor",
 };
 
-/** A value an attribute of each type takes, for a message that shows one. */
+/** The type of the model each type name of the DSL stands for. */
+const modelTypes = {
+  Real: "real",
+  Integer: "integer",
+  Boolean: "boolean",
+  Uuid: "uuid",
+  String: "string",
+} as const satisfies Record<DslDimensionType, ColorElementType>;
+
+/** The name the DSL writes each type of the model with. */
+const typeNames = Object.fromEntries(
+  Object.entries(modelTypes).map(([name, type]) => [type, name]),
+) as Record<ColorElementType, DslDimensionType>;
+
+/** A value a dimension of each type takes, for a message that shows one. */
 const exampleValues: Record<ColorElementType, string> = {
   real: "0",
   integer: "0",
@@ -162,37 +177,36 @@ export const buildNet = (document: DslDocument): DslBuild => {
   const types = declared("type").map(({ declaration, id }, index): Color => {
     const seen = new Set<string>();
     const elements: Color["elements"] = [];
-    for (const attribute of declaration.attributes) {
-      const name = attribute.name.text;
+    for (const dimension of declaration.dimensions) {
+      const name = dimension.name.text;
       const validation = validateEntityId("typeElement", name);
       if (!validation.valid) {
-        error(attribute.name, validation.error);
+        error(dimension.name, validation.error);
       }
       if (seen.has(name)) {
         error(
-          attribute.name,
-          `\`${name}\` is already an attribute of \`${id}\`.`,
+          dimension.name,
+          `\`${name}\` is already a dimension of \`${id}\`.`,
         );
       }
       seen.add(name);
-      if (attribute.type === null) {
+      if (dimension.type === null) {
         continue;
       }
-      const type = dslAttributeTypes.find(
-        (candidate) => candidate === attribute.type!.text,
-      );
+      const written = dimension.type.text;
+      const type = dslDimensionTypes.find((candidate) => candidate === written);
       if (type === undefined) {
         error(
-          attribute.type,
-          `\`${attribute.type.text}\` is not a type of attribute. An attribute is ${listWords(dslAttributeTypes)}.`,
+          dimension.type,
+          `\`${written}\` is not a type of dimension. A dimension is ${listWords(dslDimensionTypes)}.`,
         );
         continue;
       }
-      elements.push({ id: name, type });
+      elements.push({ id: name, type: modelTypes[type] });
     }
-    const color = valueOf(declaration, "color", "text");
+    const color = valueOf(declaration, "color", "color");
     if (color !== undefined && !/^#[0-9a-fA-F]{6}$/u.test(color.value)) {
-      error(color, 'A color is written as `#rrggbb`, as in "#3b82f6".');
+      error(color, "A color is written `#rrggbb`, as in `#3b82f6`.");
     }
     return {
       id,
@@ -221,17 +235,22 @@ export const buildNet = (document: DslDocument): DslBuild => {
           `\`${written.text}\` is not a type of parameter. A parameter is ${listWords(dslParameterTypes)}.`,
         );
       }
-      const type = named ?? (value.kind === "boolean" ? "boolean" : "real");
+      const type =
+        named === undefined
+          ? value.kind === "boolean"
+            ? "boolean"
+            : "real"
+          : modelTypes[named];
       if (type === "boolean" && value.kind !== "boolean") {
-        error(value, "A boolean parameter is true or false.");
+        error(value, "A parameter of type Boolean is true or false.");
       } else if (type !== "boolean" && value.kind === "boolean") {
-        error(value, `A parameter of type ${type} takes a number.`);
+        error(value, `A parameter of type ${typeNames[type]} takes a number.`);
       } else if (
         type === "integer" &&
         value.kind === "number" &&
         !Number.isInteger(value.value)
       ) {
-        error(value, "A parameter of type integer takes a whole number.");
+        error(value, "A parameter of type Integer takes a whole number.");
       }
       return [
         {
@@ -273,8 +292,8 @@ export const buildNet = (document: DslDocument): DslBuild => {
   });
   const placeById = new Map(places.map((place) => [place.id, place]));
 
-  /** The attributes the tokens of a place carry. None for a place with no token type. */
-  const attributesOf = (placeId: string): Color["elements"] => {
+  /** The dimensions the tokens of a place carry. None for a place with no token type. */
+  const dimensionsOf = (placeId: string): Color["elements"] => {
     const colorId = placeById.get(placeId)?.colorId;
     return colorId == null ? [] : (typeById.get(colorId)?.elements ?? []);
   };
@@ -356,7 +375,7 @@ export const buildNet = (document: DslDocument): DslBuild => {
       const kernel = valueOf(declaration, "kernel", "code");
       const typedOutputs = (declaration.arcs?.outputs ?? [])
         .map((term) => term.place.text)
-        .filter((placeId) => attributesOf(placeId).length > 0);
+        .filter((placeId) => dimensionsOf(placeId).length > 0);
       if (kernel === undefined && typedOutputs.length > 0) {
         content.push({
           from: declaration.name!.from,
@@ -437,45 +456,45 @@ export const buildNet = (document: DslDocument): DslBuild => {
     },
   );
 
-  /** The tokens of a place as the model keeps them: one row of values per token, in the order of the attributes. */
+  /** The tokens of a place as the model keeps them: one row of values per token, in the order of the dimensions. */
   const rowsOf = (
     placeId: string,
     written: DslRows,
-    attributes: Color["elements"],
+    dimensions: Color["elements"],
   ): TokenRow[] | null => {
     const problemsBefore = structure.length;
     const rows = written.rows.map((row): TokenRow => {
       for (const { key } of row.fields) {
-        if (!attributes.some((attribute) => attribute.id === key.text)) {
+        if (!dimensions.some((dimension) => dimension.id === key.text)) {
           error(
             key,
-            `\`${key.text}\` is not an attribute of the tokens of \`${placeId}\`. They carry ${listWords(attributes.map((attribute) => attribute.id))}.`,
+            `\`${key.text}\` is not a dimension of the tokens of \`${placeId}\`. They carry ${listWords(dimensions.map((dimension) => dimension.id))}.`,
           );
         }
       }
-      return attributes.map((attribute) => {
-        const field = row.fields.find(({ key }) => key.text === attribute.id);
+      return dimensions.map((dimension) => {
+        const field = row.fields.find(({ key }) => key.text === dimension.id);
         if (field === undefined) {
-          error(row, `This token has no \`${attribute.id}\`.`);
+          error(row, `This token has no \`${dimension.id}\`.`);
           return 0;
         }
         const { value } = field;
         const isNumber =
-          attribute.type === "real" || attribute.type === "integer";
+          dimension.type === "real" || dimension.type === "integer";
         const expected = isNumber
           ? "number"
-          : attribute.type === "boolean"
+          : dimension.type === "boolean"
             ? "boolean"
             : "text";
         if (
           value.kind !== expected ||
-          (attribute.type === "integer" &&
+          (dimension.type === "integer" &&
             value.kind === "number" &&
             !Number.isInteger(value.value))
         ) {
           error(
             value,
-            `\`${attribute.id}\` is of type ${attribute.type}: it takes a value such as ${exampleValues[attribute.type]}.`,
+            `\`${dimension.id}\` is of type ${typeNames[dimension.type]}: it takes a value such as ${exampleValues[dimension.type]}.`,
           );
         }
         return value.value;
@@ -501,8 +520,8 @@ export const buildNet = (document: DslDocument): DslBuild => {
         }
         const parameter = parameterById.get(name);
         if (placeById.has(name)) {
-          const attributes = attributesOf(name);
-          if (attributes.length === 0) {
+          const dimensions = dimensionsOf(name);
+          if (dimensions.length === 0) {
             if (
               value.kind !== "number" ||
               !Number.isInteger(value.value) ||
@@ -520,11 +539,11 @@ export const buildNet = (document: DslDocument): DslBuild => {
           if (value.kind !== "rows") {
             error(
               value,
-              `A token of \`${name}\` carries values, so each one is written: \`${name} = [{ ${attributes.map((attribute) => `${attribute.id}: ${exampleValues[attribute.type]}`).join(", ")} }]\`.`,
+              `A token of \`${name}\` carries values, so each one is written: \`${name} = [{ ${dimensions.map((dimension) => `${dimension.id}: ${exampleValues[dimension.type]}`).join(", ")} }]\`.`,
             );
             return;
           }
-          const rows = rowsOf(name, value, attributes);
+          const rows = rowsOf(name, value, dimensions);
           if (rows !== null) {
             defineOwn(initialTokens, name, rows);
           }

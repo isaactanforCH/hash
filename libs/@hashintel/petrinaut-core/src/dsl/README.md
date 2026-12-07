@@ -46,12 +46,23 @@ place BufferWithCapacity {
 }
 ```
 
+A token type is the one declaration whose block holds something else: the dimensions of its tokens, one per line. Its properties stand in square brackets after its ID.
+
+```petrinaut
+type Signal
+
+type Ticket [color: #f59e0b] {
+  age: Real
+  urgent: Boolean
+}
+```
+
 ## Declarations
 
 | Declaration  | Line                                         | Block                                              |
 | ------------ | -------------------------------------------- | -------------------------------------------------- |
 | `net`        | `net "Title"`                                | `description`                                      |
-| `type`       | `type Ticket(age: real, urgent: boolean)`    | `color`, `description`                             |
+| `type`       | `type Ticket [color: #f59e0b]`               | its dimensions, as `age: Real`                     |
 | `parameter`  | `parameter rate = 0.5`                       | `type`, `name`                                     |
 | `place`      | `place Inbox`                                | `type`, `capacity`, `description`                  |
 | `transition` | `transition Serve`                           | the arcs, `rate`, `guard`, `kernel`, `description` |
@@ -59,15 +70,15 @@ place BufferWithCapacity {
 | `constraint` | `constraint Bounded = ALWAYS(Backlog <= 20)` | `description`                                      |
 | `scenario`   | `scenario Monday`                            | `name`, `description`, what it sets                |
 
-An ID follows the rules of [`validation/`](../validation/README.md): PascalCase for everything but a parameter and an attribute, which are snake_case. A text is in double quotes. `//` starts a comment.
+An ID follows the rules of [`validation/`](../validation/README.md): PascalCase for everything but a parameter and a dimension, which are snake_case. A text is in double quotes. `//` starts a comment.
 
-**Token types.** The attributes stand in parentheses on the line, each `name: type`, with the types `real`, `integer`, `boolean`, `uuid` and `string`. A type with no `color` takes one from a fixed list.
+**Token types.** The block lists the dimensions of a token, each `name: Type`, with the types `Real`, `Integer`, `Boolean`, `Uuid` and `String`. Two dimensions on one line take a comma between them. The properties `color` and `description` stand in square brackets after the ID, each `key: value`, with a comma between two. The brackets close on the line they open on. A color is written `#rrggbb`, and a type with none takes one from a fixed list.
 
-**Parameters.** `true` or `false` makes a boolean parameter and a number a real one. `type integer` in the block says otherwise. `name` is the label readers see, and it is the ID where the block gives none.
+**Parameters.** `true` or `false` makes a `Boolean` parameter and a number a `Real` one. `type Integer` in the block says otherwise. `name` is the label readers see, and it is the ID where the block gives none.
 
 **Transitions.** One line of the block is the arcs: `Inputs -> Outputs`, places separated by commas. A number before a place is the weight of its arc. `read` or `inhibit` before an input makes a read arc or an inhibitor arc. `-> Out` is a source and `In ->` a sink.
 
-`rate` takes a number, 0 or more, or a TypeScript function body, and makes the transition stochastic. `guard` takes a function body that returns a condition. A transition with neither fires as soon as it is enabled. `kernel` is the function body that returns the tokens of the output places, and a transition needs one where an output place has a token type with attributes. The bodies are the ones the editor's code panels hold: they read `parameters` and `input`.
+`rate` takes a number, 0 or more, or a TypeScript function body, and makes the transition stochastic. `guard` takes a function body that returns a condition. A transition with neither fires as soon as it is enabled. `kernel` is the function body that returns the tokens of the output places, and a transition needs one where an output place has a token type with dimensions. The bodies are the ones the editor's code panels hold: they read `parameters` and `input`.
 
 **Metrics and constraints.** What follows `=` is an expression of the [expression language](../expression/README.md), to the end of the line. It goes on past the line while a parenthesis is open, up to a blank line or a line that opens a declaration, and a line inside the parentheses can end with a comment. A metric written in TypeScript cannot be written here.
 
@@ -79,8 +90,11 @@ An ID follows the rules of [`validation/`](../validation/README.md): PascalCase 
 file        = { declaration } ;
 declaration = net | type | parameter | place | transition | metric | constraint | scenario ;
 net         = "net" , [ text ] , [ block ] ;
-type        = "type" , id , [ "(" , attribute , { "," , attribute } , ")" ] , [ block ] ;
-attribute   = id , ":" , ( "real" | "integer" | "boolean" | "uuid" | "string" ) ;
+type        = "type" , id , [ brackets ] , [ "{" , { dimension , [ "," ] } , "}" ] ;
+brackets    = "[" , [ setting , { "," , setting } ] , "]" ;
+setting     = key , ":" , ( text | color ) ;
+dimension   = id , ":" , ( "Real" | "Integer" | "Boolean" | "Uuid" | "String" ) ;
+color       = "#" , 6 * hex digit ;
 parameter   = "parameter" , id , "=" , ( number | boolean ) , [ block ] ;
 place       = "place" , id , [ block ] ;
 transition  = "transition" , id , [ "{" , { arcs | property } , "}" ] ;
@@ -97,7 +111,7 @@ property    = key , ( text | number | id | body ) ;
 body        = "{" , TypeScript function body , "}" ;
 ```
 
-`dslProperties` in `syntax.ts` lists the keys of each block with the form of their values. The parser, the completion and the grammar for Monaco read that one table.
+`dslProperties` in `syntax.ts` lists the properties of each declaration with the form of their values. The parser, the completion and the grammar for Monaco read that one table.
 
 ## What a text builds
 

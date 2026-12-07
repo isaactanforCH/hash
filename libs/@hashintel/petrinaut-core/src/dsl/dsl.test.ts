@@ -107,7 +107,7 @@ describe("declarations", () => {
   it("infers the type of a parameter and takes one from its block", () => {
     const { net } = analyzeDsl(`
       parameter rate = 0.5
-      parameter retries = 3 { type integer name "Retries" }
+      parameter retries = 3 { type Integer name "Retries" }
       parameter enabled = true
     `);
     expect(net!.parameters).toEqual([
@@ -135,9 +135,9 @@ describe("declarations", () => {
     ]);
   });
 
-  it("reads the tokens of a typed place in the order of its attributes", () => {
+  it("reads the tokens of a typed place in the order of its dimensions", () => {
     const { net } = analyzeDsl(`
-      type Job(size: integer, urgent: boolean)
+      type Job { size: Integer, urgent: Boolean }
       parameter speed = 1
       place Queue { type Job }
       place Idle
@@ -242,9 +242,142 @@ describe("diagnostics", () => {
     ]);
   });
 
+  it("reads the properties of a token type in brackets and its dimensions in its block", () => {
+    const { net, diagnostics } = analyzeDsl(`
+      type Signal
+      type Alarm [color: #ef4444]
+      type Ticket [color: #125ef7, description: "A request, with its age."] {
+        age: Real
+        urgent: Boolean
+        name: String
+        owner: Uuid
+      }
+      type Job
+      {
+        size: Integer // in units
+      }
+    `);
+    expect(diagnostics).toEqual([]);
+    expect(net!.types).toEqual([
+      {
+        id: "Signal",
+        iconSlug: "circle",
+        displayColor: "#3b82f6",
+        elements: [],
+      },
+      {
+        id: "Alarm",
+        iconSlug: "circle",
+        displayColor: "#ef4444",
+        elements: [],
+      },
+      {
+        id: "Ticket",
+        description: "A request, with its age.",
+        iconSlug: "circle",
+        displayColor: "#125ef7",
+        elements: [
+          { id: "age", type: "real" },
+          { id: "urgent", type: "boolean" },
+          { id: "name", type: "string" },
+          { id: "owner", type: "uuid" },
+        ],
+      },
+      {
+        id: "Job",
+        iconSlug: "circle",
+        displayColor: "#ef4444",
+        elements: [{ id: "size", type: "integer" }],
+      },
+    ]);
+  });
+
+  it("says where each part of a token type goes", () => {
+    expect(
+      problems(`
+        type Old(age: real) {
+          color "#125ef7"
+          age: real
+          size Integer
+          wait:
+        }
+      `),
+    ).toEqual([
+      {
+        at: "(age: real) ",
+        message:
+          "This is not read on the line of a token type. Its properties go in square brackets and its dimensions in a block: `type Old [color: #3b82f6] { age: Real }`.",
+      },
+      {
+        at: "color",
+        message:
+          "`color` is a property of the token type. It goes in square brackets after the ID, as in `type Old [color: …]`.",
+      },
+      {
+        at: "real",
+        message:
+          "`real` is not a type of dimension. A dimension is `Real`, `Integer`, `Boolean`, `Uuid` and `String`.",
+      },
+      {
+        at: "size",
+        message: "A dimension is written `name: Type`, as in `size: Real`.",
+      },
+      {
+        at: "wait",
+        message: "A dimension is written `name: Type`, as in `wait: Real`.",
+      },
+    ]);
+  });
+
+  it("checks what stands between the brackets of a token type", () => {
+    expect(
+      problems(
+        [
+          'type A [color: "#125ef7"]',
+          "type B [color: #12f]",
+          "type C [shape: round, color #125ef7]",
+          'type D [color: #125ef7 description: "Two"]',
+          "type E [color: #125ef7, color: #000000]",
+          "type F [color: #125ef7",
+          "place P",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      {
+        at: "color",
+        message: "`color` takes a color written `#rrggbb`, as in `#3b82f6`.",
+      },
+      {
+        at: "#12f",
+        message: "A color is written `#rrggbb`, as in `#3b82f6`.",
+      },
+      {
+        at: "shape",
+        message:
+          "`shape` is not a property of a token type. A token type takes `color` and `description`.",
+      },
+      {
+        at: "color",
+        message:
+          "A property in square brackets takes a colon, as in `color: …`.",
+      },
+      {
+        at: "d",
+        message: "Two properties in square brackets are separated by `,`.",
+      },
+      { at: "color", message: "`color` is already set here." },
+      { at: "[", message: "This `[` is not closed on its line: add `]`." },
+    ]);
+    expect(
+      analyzeDsl("type F [color: #125ef7\nplace P\n").document.declarations.map(
+        ({ kind }) => kind,
+      ),
+    ).toEqual(["type", "place"]);
+  });
+
   it("asks for a kernel where a transition makes tokens that carry values", () => {
     const text = `
-      type Job(size: integer)
+      type Job { size: Integer }
       place Queue { type Job }
       transition Arrive { -> Queue
         rate 1 }
@@ -262,7 +395,7 @@ describe("diagnostics", () => {
   it("checks what a scenario sets against the place or the parameter", () => {
     expect(
       problems(`
-        type Job(size: integer)
+        type Job { size: Integer }
         parameter speed = 1
         place Queue { type Job }
         place Idle
@@ -371,7 +504,10 @@ describe("diagnostics", () => {
 
 describe("completion", () => {
   const net = `
-type Job(size: integer, urgent: boolean)
+type Job {
+  size: Integer
+  urgent: Boolean
+}
 parameter speed = 1
 place Queue { type Job }
 place Idle
@@ -398,11 +534,26 @@ place Idle
     ]);
     expect(offered(`${net}place Done {\n  type |\n}`)).toEqual(["Job"]);
     expect(offered(`parameter n = 1 {\n  type |\n}`)).toEqual([
-      "real",
-      "integer",
-      "boolean",
+      "Real",
+      "Integer",
+      "Boolean",
     ]);
-    expect(offered(`type Job(size: |)`)).toContain("integer");
+  });
+
+  it("offers the properties of a token type between its brackets, and the types of a dimension", () => {
+    expect(offered("type Job [|]")).toEqual(["color", "description"]);
+    expect(offered("type Job [color: #10b981, |]")).toEqual(["description"]);
+    expect(offered("type Job [color: |]")).toEqual([]);
+    expect(offered('type Job [description: "Sized, |"]')).toEqual([]);
+    expect(offered("type Job {\n  size: |\n}")).toEqual([
+      "Real",
+      "Integer",
+      "Boolean",
+      "Uuid",
+      "String",
+    ]);
+    expect(offered("type Job {\n  size: In|\n}")).toContain("Integer");
+    expect(offered("type Job {\n  |\n}")).toEqual([]);
   });
 
   it("offers places on a line of arcs, and how an input is read", () => {

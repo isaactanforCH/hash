@@ -9,8 +9,8 @@ import { buildNet } from "./build-net";
 import { parseDsl } from "./parse";
 import {
   dslArcModes,
-  dslAttributeTypes,
   dslDeclarationKinds,
+  dslDimensionTypes,
   dslParameterTypes,
   dslProperties,
   propertyOf,
@@ -64,7 +64,7 @@ const declarationSnippets: Record<
   net: { detail: "The title of the net", snippet: 'net "$0"' },
   type: {
     detail: "A token type, with what each token carries",
-    snippet: `type ${part(1, "Name")}(${part(2, "attribute")}: ${part(0, "real")})`,
+    snippet: `type ${part(1, "Name")} {\n\t${part(2, "dimension")}: ${part(0, "Real")}\n}`,
   },
   parameter: {
     detail: "A value code reads as parameters.<id>",
@@ -91,10 +91,6 @@ const declarationSnippets: Record<
 
 const propertySnippets: Record<string, { detail: string; snippet: string }> = {
   description: { detail: "A text for readers", snippet: 'description "$0"' },
-  color: {
-    detail: 'The colour of its tokens, as "#rrggbb"',
-    snippet: 'color "#$0"',
-  },
   type: { detail: "Its type", snippet: "type $0" },
   name: { detail: "A label for readers", snippet: 'name "$0"' },
   capacity: {
@@ -113,6 +109,15 @@ const propertySnippets: Record<string, { detail: string; snippet: string }> = {
     detail: "The tokens it puts in its outputs: a function body",
     snippet: "kernel {\n\treturn { $0 };\n}",
   },
+};
+
+/** The properties a token type writes in square brackets, as `key: value`. */
+const bracketSnippets: Record<string, { detail: string; snippet: string }> = {
+  color: {
+    detail: "The colour of its tokens, as #rrggbb",
+    snippet: "color: #$0",
+  },
+  description: { detail: "A text for readers", snippet: 'description: "$0"' },
 };
 
 const expressionKeywords = ["and", "or", "not", "true", "false"] as const;
@@ -235,17 +240,24 @@ const codeItems = (
   ];
 };
 
-const propertyItems = (declaration: DslDeclaration): DslCompletion[] =>
+/** The properties `declaration` does not set yet, each written by `snippets`. */
+const propertyItems = (
+  declaration: DslDeclaration,
+  snippets: Record<
+    string,
+    { detail: string; snippet: string }
+  > = propertySnippets,
+): DslCompletion[] =>
   Object.keys(dslProperties[declaration.kind])
     .filter((key) => propertyOf(declaration, key) === undefined)
     .map((key) => ({
       label: key,
       kind: "property",
-      ...propertySnippets[key]!,
+      ...snippets[key]!,
     }));
 
-/** Whether `line`, the start of a line, ends inside a `//` comment. */
-const endsInComment = (line: string): boolean => {
+/** Where `line`, the start of a line, ends: in a `//` comment, in a text, or in neither. */
+const endOf = (line: string): "comment" | "text" | "code" => {
   let quoted = false;
   for (let index = 0; index < line.length; index++) {
     const character = line[index];
@@ -254,10 +266,10 @@ const endsInComment = (line: string): boolean => {
     } else if (quoted && character === "\\") {
       index += 1;
     } else if (!quoted && line.startsWith("//", index)) {
-      return true;
+      return "comment";
     }
   }
-  return false;
+  return quoted ? "text" : "code";
 };
 
 const complete = (text: string, offset: number): DslCompletions => {
@@ -269,7 +281,7 @@ const complete = (text: string, offset: number): DslCompletions => {
     items,
   });
   const lineStart = text.lastIndexOf("\n", from - 1) + 1;
-  if (endsInComment(text.slice(lineStart, from))) {
+  if (endOf(text.slice(lineStart, from)) === "comment") {
     return result([]);
   }
 
@@ -300,6 +312,32 @@ const complete = (text: string, offset: number): DslCompletions => {
   const inBlock =
     block !== null && block.from < from && (!block.closed || offset < block.to);
 
+  if (declaration.kind === "type") {
+    const { brackets } = declaration;
+    if (
+      brackets !== null &&
+      brackets.from < from &&
+      (!brackets.closed || offset < brackets.to)
+    ) {
+      // Between the brackets: a property where one starts.
+      const written = text.slice(brackets.from + 1, from);
+      const starts =
+        endOf(written) === "code" &&
+        written.slice(written.lastIndexOf(",") + 1).trim() === "";
+      return result(starts ? propertyItems(declaration, bracketSnippets) : []);
+    }
+    // In the block: the type of a dimension, after its colon.
+    const typed =
+      inBlock &&
+      text
+        .slice(Math.max(lineStart, block.from + 1), from)
+        .trimEnd()
+        .endsWith(":");
+    return result(
+      typed ? named(dslDimensionTypes, "type", "dimension type") : [],
+    );
+  }
+
   if (!inBlock) {
     if (
       (declaration.kind === "metric" || declaration.kind === "constraint") &&
@@ -310,14 +348,6 @@ const complete = (text: string, offset: number): DslCompletions => {
       return result(
         expressionItems(declaration, buildNet(document).model, text, from),
       );
-    }
-    if (
-      declaration.kind === "type" &&
-      declaration.attributeList !== null &&
-      declaration.attributeList.from < from &&
-      text.slice(declaration.attributeList.from, from).trimEnd().endsWith(":")
-    ) {
-      return result(named(dslAttributeTypes, "type", "attribute type"));
     }
     return result([]);
   }

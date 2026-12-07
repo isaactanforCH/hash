@@ -104,8 +104,9 @@ scenario MorningRush {
 const supportDesk = `net "Support desk"
 
 // A token type says what each token carries.
-type Ticket(age: real, urgent: boolean) {
-  color "#f59e0b"
+type Ticket [color: #f59e0b] {
+  age: Real
+  urgent: Boolean
 }
 
 parameter arrival_rate = 2
