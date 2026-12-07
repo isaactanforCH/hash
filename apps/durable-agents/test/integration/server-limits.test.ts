@@ -55,7 +55,6 @@ import {
   setNetTitleTool,
 } from "../../src/browser-call/browser-call";
 import {
-  conversationSchema,
   postgresConversationExists,
   postgresConversationStorage,
 } from "../../src/server/conversation-storage";
@@ -65,6 +64,7 @@ import {
 } from "../../src/server/durable-agents-server";
 import { crashEndingErrorText } from "../../src/server/durable-agents-server/shared/crash-ending";
 import { postgresConfigFromEnvironment } from "../../src/storage/postgres/postgres-config";
+import { deleteStorage } from "../postgres-storages";
 
 const context = BACKGROUND_CONTEXT;
 const poolConfig = postgresConfigFromEnvironment();
@@ -309,14 +309,8 @@ const openConversation = async (instance: Instance, chatId: string) => {
   return conversation;
 };
 
-const dropSchemas = (chatIds: readonly string[]) =>
-  Promise.all(
-    chatIds.map((chatId) =>
-      admin.query(
-        `DROP SCHEMA IF EXISTS "${conversationSchema(chatId)}" CASCADE`,
-      ),
-    ),
-  );
+const dropStorages = (chatIds: readonly string[]) =>
+  Promise.all(chatIds.map((chatId) => deleteStorage(admin, chatId)));
 
 /**
  * Three conversations on an instance with one request slot: the first
@@ -387,7 +381,7 @@ const waitingRequestsSurvive = async (
     expect(second.crashEndings).toEqual([]);
   } finally {
     await Promise.allSettled([first.close(), second.close()]);
-    await dropSchemas(chatIds);
+    await dropStorages(chatIds);
   }
 };
 
@@ -444,7 +438,7 @@ test("a crash while a request waits for a slot charges its run a failed attempt"
     expect(second.modelRequests()).toBe(0);
   } finally {
     await Promise.allSettled([first.close(), second.close()]);
-    await dropSchemas(chatIds);
+    await dropStorages(chatIds);
   }
 });
 
@@ -584,7 +578,7 @@ test("a run a crash cut off at the restart limit ends visibly: an error, not a s
     ]);
   } finally {
     await Promise.allSettled([first.close(), second.close(), reopened.close()]);
-    await dropSchemas([chatId]);
+    await dropStorages([chatId]);
   }
 });
 
@@ -704,7 +698,7 @@ test("a tool call a crash cut off at the restart limit ends with a restart_limit
     expect(JSON.stringify(hangResult)).toContain("restart_limit");
   } finally {
     await Promise.allSettled([first.close(), second.close()]);
-    await dropSchemas([chatId]);
+    await dropStorages([chatId]);
   }
 });
 
@@ -799,7 +793,7 @@ test.each(["claimed", "finished"] as const)(
       ]);
     } finally {
       await Promise.allSettled([first.close(), second.close()]);
-      await dropSchemas([chatId]);
+      await dropStorages([chatId]);
     }
   },
 );
@@ -860,7 +854,7 @@ test("a takeover counts no restart against a tool call parked on a browser, so t
     expect(chunks.at(-1)).toEqual({ type: "finish", finishReason: "stop" });
   } finally {
     await Promise.allSettled([first.close(), second.close()]);
-    await dropSchemas([chatId]);
+    await dropStorages([chatId]);
   }
 });
 
@@ -1099,7 +1093,7 @@ test.each([
       expect(await answeredToolResults(recovered)).toHaveLength(1);
     } finally {
       await close();
-      await dropSchemas([chatId]);
+      await dropStorages([chatId]);
     }
   },
 );

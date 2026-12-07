@@ -27,16 +27,14 @@ import { hashSessionCookie } from "@hashintel/brunch-agent/server";
 
 import { createHashAgent } from "../../src/agent/hash-agent";
 import { createHostBinding } from "../../src/agent/host-binding";
-import {
-  conversationSchema,
-  postgresConversationStorage,
-} from "../../src/server/conversation-storage";
+import { postgresConversationStorage } from "../../src/server/conversation-storage";
 import {
   browserCallsPrefix,
   startDurableAgentsServer,
 } from "../../src/server/start-durable-agents-server";
 import { ConversationActorDoc } from "../../src/server/start-durable-agents-server/hash-entry/conversation-actor-doc";
 import { postgresConfigFromEnvironment } from "../../src/storage/postgres/postgres-config";
+import { deleteStorage, storageExists } from "../postgres-storages";
 import { fauxAssistantMessage, scriptedModel } from "../scripted-model";
 
 import type { AddressInfo } from "node:net";
@@ -75,13 +73,6 @@ afterAll(async () => {
   });
   await admin.end();
 });
-
-const schemaExists = async (instanceId: string) =>
-  (
-    await admin.query("SELECT 1 FROM pg_namespace WHERE nspname = $1", [
-      conversationSchema(instanceId),
-    ])
-  ).rowCount === 1;
 
 test("the health route answers without a session, ahead of HASH's entry", async () => {
   const pool = new Pool(poolConfig);
@@ -214,7 +205,7 @@ test("a conversation admits only its creator's session and web, on every route",
       pageOrigin,
     );
     expect((await chat(alice, randomUUID())).status).toBe(403);
-    expect(await schemaExists(instanceId)).toBe(false);
+    expect(await storageExists(admin, instanceId)).toBe(false);
 
     const created = await chat(alice);
     expect(created.status).toBe(200);
@@ -263,8 +254,6 @@ test("a conversation admits only its creator's session and web, on every route",
     }
   } finally {
     await pool.end();
-    await admin.query(
-      `DROP SCHEMA IF EXISTS "${conversationSchema(instanceId)}" CASCADE`,
-    );
+    await deleteStorage(admin, instanceId);
   }
 });
