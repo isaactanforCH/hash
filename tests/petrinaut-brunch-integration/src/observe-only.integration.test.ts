@@ -38,6 +38,7 @@ import type {
 import type {
   ConversationCommand,
   ConversationEvent,
+  ConversationStoreOptions,
 } from "@hashintel/brunch-agent/client";
 
 process.env.BRUNCH_CHAT_MODEL = "openai/faux-model";
@@ -915,6 +916,7 @@ const clientThrough = (
 const storeFor = (
   conversation: Conversation,
   client: FlueClient = conversation.client,
+  execute: ConversationStoreOptions<unknown>["execute"] = async () => outline,
 ) => {
   const backend = createFlueConversationBackend({
     client,
@@ -944,7 +946,7 @@ const storeFor = (
     tools: {
       runsInBrowser: (toolName) => browserToolFacts(toolName).automatic,
     },
-    execute: async () => outline,
+    execute,
     restoreDraft: (text) => restored.push(text),
     report: (error) => reported.push(error),
     onStep: (event, commands) => steps.push({ event, commands }),
@@ -1138,6 +1140,262 @@ test("a send whose answer is lost is repeated once under the same delivery key a
     expect(restored).toEqual([]);
     expect(reported).toEqual([]);
   } finally {
+    close();
+  }
+}, 30_000);
+
+/** The store's view, each time it changes, with when it did. */
+const viewsOf = (store: ReturnType<typeof storeFor>["store"]) => {
+  const views: {
+    readonly at: number;
+    readonly view: ReturnType<typeof selectConversationStateView>;
+  }[] = [];
+  const unsubscribe = store.subscribe(() =>
+    views.push({
+      at: now(),
+      view: selectConversationStateView(store.getState()),
+    }),
+  );
+  return { views, unsubscribe };
+};
+
+test("the store stops its reply while its browser call runs, and shows it stopped once the record settles it", async () => {
+  const conversation = await conversationFor("store-stop-running");
+  faux.setResponses([
+    fauxAssistantMessage(
+      [fauxToolCall("readNetOutline", {}, { id: "o9-running" })],
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage([fauxText("Should not be reached.")]),
+  ]);
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let callSignal: AbortSignal | undefined;
+  const { store, steps, restored, reported, settledHere, close } = storeFor(
+    conversation,
+    conversation.client,
+    async ({ signal }) => {
+      callSignal = signal;
+      entered.resolve();
+      // The editor finishes its work after the Stop: `run` must post nothing.
+      await release.promise;
+      return outline;
+    },
+  );
+  const { views, unsubscribe } = viewsOf(store);
+  try {
+    store.dispatch({
+      type: "sendRequested",
+      messageId: `page-message-${crypto.randomUUID()}`,
+      text: "Read the net.",
+    });
+    await entered.promise;
+    await vi.waitFor(
+      () =>
+        expect(selectConversationStateView(store.getState())).toMatchObject({
+          isRunning: true,
+          mayStop: true,
+          calls: { "o9-running": { status: "running" } },
+        }),
+      { timeout: 5_000, interval: 10 },
+    );
+
+    const stoppedAt = now();
+    store.dispatch({ type: "stopRequested" });
+    const pending = selectConversationStateView(store.getState());
+    expect(callSignal?.aborted).toBe(true);
+    expect(pending).toMatchObject({
+      isRunning: true,
+      mayStop: false,
+      stopPending: true,
+      calls: { "o9-running": { status: "ended" } },
+    });
+    expect(pending.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      status: { type: "running" },
+    });
+
+    const settlement = await settledHere();
+    const settledAt = now();
+    release.resolve();
+    await sleep(500);
+    faux.setResponses([]);
+
+    expect(settlement.outcome).toBe("aborted");
+    const stopCommands = steps.flatMap(({ event, commands }) =>
+      commands
+        .filter(({ type }) => type === "abortCall" || type === "stop")
+        .map((command) => ({ event: event.type, command })),
+    );
+    expect(stopCommands).toEqual([
+      {
+        event: "stopRequested",
+        command: { type: "abortCall", toolCallId: "o9-running" },
+      },
+      {
+        event: "stopRequested",
+        command: {
+          type: "stop",
+          submissionId: settlement.submissionId,
+          reason: "user",
+        },
+      },
+    ]);
+    expect(
+      steps.find(({ event }) => event.type === "stopAnswered")?.event,
+    ).toEqual({
+      type: "stopAnswered",
+      submissionId: settlement.submissionId,
+      result: "stop-requested",
+    });
+    // Pending from the click until the record settled the submission.
+    const clearedAt = views.find(
+      ({ at, view }) => at >= stoppedAt && !view.stopPending,
+    )?.at;
+    expect(clearedAt).toBeDefined();
+    expect(clearedAt).toBeLessThanOrEqual(settledAt);
+    expect(
+      views
+        .filter(({ at }) => at >= stoppedAt && at < (clearedAt ?? 0))
+        .every(({ view }) => view.stopPending),
+    ).toBe(true);
+
+    expect(
+      store
+        .getState()
+        .observation.record?.messages.flatMap(({ parts }) => parts)
+        .find(
+          (part) => "toolCallId" in part && part.toolCallId === "o9-running",
+        ),
+    ).toMatchObject({ state: "output-error" });
+    expect(
+      conversation.wire.filter(
+        (event) => event.at >= stoppedAt && event.method === "POST",
+      ),
+    ).toEqual([]);
+    const view = selectConversationStateView(store.getState());
+    expect(view).toMatchObject({
+      isRunning: false,
+      mayStop: false,
+      stopPending: false,
+      calls: { "o9-running": { status: "ended" } },
+    });
+    expect(view.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      status: { type: "incomplete", reason: "cancelled" },
+    });
+    expect(restored).toEqual([]);
+    expect(reported).toEqual([]);
+  } finally {
+    release.resolve();
+    unsubscribe();
+    close();
+  }
+}, 30_000);
+
+test("the store stops a reply another page started", async () => {
+  const conversation = await conversationFor("store-stop-other");
+  faux.setResponses([
+    fauxAssistantMessage(
+      [fauxToolCall("readNetOutline", {}, { id: "o10-elsewhere" })],
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage([fauxText("Should not be reached.")]),
+  ]);
+  // The other page: a plain client, which sends and claims nothing, so its
+  // reply waits on the browser call.
+  const admission = await conversation.client.send({
+    message: user("Read the net."),
+    initialData: conversation.initialData,
+  });
+  conversation.observation.refresh();
+  await vi.waitFor(
+    () =>
+      expect(partOf(conversation, "o10-elsewhere")?.state).toBe(
+        "input-available",
+      ),
+    { timeout: 10_000, interval: 10 },
+  );
+
+  // This page, on its own client.
+  const { store, steps, restored, reported, close } = storeFor(
+    conversation,
+    clientThrough(conversation, conversation.fetch),
+  );
+  const { views, unsubscribe } = viewsOf(store);
+  try {
+    await vi.waitFor(
+      () =>
+        expect(selectConversationStateView(store.getState())).toMatchObject({
+          isRunning: true,
+          mayStop: true,
+          stopPending: false,
+        }),
+      { timeout: 5_000, interval: 10 },
+    );
+    expect(store.getState().submissionsStartedHere.size).toBe(0);
+    expect(store.getState().calls.size).toBe(0);
+
+    const stoppedAt = now();
+    store.dispatch({ type: "stopRequested" });
+    expect(selectConversationStateView(store.getState())).toMatchObject({
+      mayStop: false,
+      stopPending: true,
+    });
+
+    const settlement = await vi.waitFor(
+      () => {
+        const entry = store
+          .getState()
+          .observation.record?.settlements.find(
+            ({ submissionId }) => submissionId === admission.submissionId,
+          );
+        if (entry === undefined) {
+          throw new Error("The other page's submission has not settled.");
+        }
+        return entry;
+      },
+      { timeout: 20_000, interval: 10 },
+    );
+    const settledAt = now();
+    await sleep(200);
+    faux.setResponses([]);
+
+    expect(settlement.outcome).toBe("aborted");
+    expect(
+      steps.flatMap(({ commands }) =>
+        commands.filter(({ type }) => type === "stop"),
+      ),
+    ).toEqual([
+      { type: "stop", submissionId: admission.submissionId, reason: "user" },
+    ]);
+    expect(
+      steps.find(({ event }) => event.type === "stopAnswered")?.event,
+    ).toMatchObject({ result: "stop-requested" });
+    const clearedAt = views.find(
+      ({ at, view }) => at >= stoppedAt && !view.stopPending,
+    )?.at;
+    expect(clearedAt).toBeLessThanOrEqual(settledAt);
+    // No call of the other page's was claimed from here.
+    expect(
+      wireFor(conversation, "o10-elsewhere").filter(
+        ({ method }) => method === "POST",
+      ),
+    ).toEqual([]);
+    const view = selectConversationStateView(store.getState());
+    expect(view).toMatchObject({
+      isRunning: false,
+      mayStop: false,
+      stopPending: false,
+    });
+    expect(view.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      status: { type: "incomplete", reason: "cancelled" },
+    });
+    expect(restored).toEqual([]);
+    expect(reported).toEqual([]);
+  } finally {
+    unsubscribe();
     close();
   }
 }, 30_000);
