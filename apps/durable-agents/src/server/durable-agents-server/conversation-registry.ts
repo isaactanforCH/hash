@@ -263,6 +263,7 @@ export const createConversationRegistry = (
       context,
     );
     harness.subscribeClose(wake.stop);
+    wake.bind(() => harness.wake());
     // Open schedules nothing, so no tool, hook or section runs before this.
     host.bind(harness);
     try {
