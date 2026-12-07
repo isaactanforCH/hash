@@ -98,7 +98,7 @@ export type ConversationView = {
   readonly isRunning: boolean;
   /** A Stop has been asked for and the record has not shown its submission settle. */
   readonly stopPending: boolean;
-  /** A submission is running and this page started it. */
+  /** A reply is running and this page may stop it. */
   readonly mayStop: boolean;
   /** Browser calls by `toolCallId`. A tool call absent here has no browser status. */
   readonly calls: Readonly<Record<string, ConversationCall>>;
