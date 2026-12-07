@@ -15,7 +15,6 @@ import { EditorView, keymap, placeholder } from "@codemirror/view";
 
 import { argumentHint, completeNames } from "./completion";
 import {
-  bindingValues,
   chipField,
   errorMarks,
   functionNodes,
@@ -93,7 +92,6 @@ export const expressionExtensions = ({
   functionNodes,
   EditorView.lineWrapping,
   errorMarks,
-  bindingValues,
   argumentHint,
   history(),
   closeBrackets(),

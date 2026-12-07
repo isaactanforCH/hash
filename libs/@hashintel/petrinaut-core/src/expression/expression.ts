@@ -3,7 +3,7 @@ import { checkExpression } from "./check";
 import { lowerConstraint, type ConstraintProgram } from "./constraint-program";
 import { evaluateExpression, type ExpressionValues } from "./evaluate";
 import { formatExpression } from "./format";
-import { lowerMetricBody, lowerToTypeScript } from "./lower";
+import { lowerToTypeScript } from "./lower";
 import { readMetricExpression, writeMetricExpression } from "./metric-code";
 import { parseExpression } from "./parse";
 import { tokenizeExpression } from "./tokenize";
@@ -21,7 +21,7 @@ import type {
   ExpressionToken,
 } from "./syntax";
 
-export { evaluateBindings, evaluateExpression } from "./evaluate";
+export { evaluateExpression } from "./evaluate";
 export type { ExpressionTrace, ExpressionValue } from "./evaluate";
 export {
   expressionFunctions,
@@ -50,8 +50,8 @@ export type LoweredExpression =
   | {
       kind: "metric";
       /**
-       * The TypeScript expression, with the metrics it reads and the values
-       * it names written out in it: what a metric that reads this one takes.
+       * The TypeScript expression, with the metrics it reads written out
+       * in it: what a metric that reads this one takes.
        */
       expression: string;
       /** The body of the metric function. */
@@ -69,7 +69,7 @@ export type ExpressionAnalysis = {
   type: ExpressionType | null;
   /** Where a name can be written after a dot, and what it is read from. */
   memberScopes: MemberScope[];
-  /** The arguments computed per token, with the names in reach there. */
+  /** The arguments computed per token. */
   rowScopes: RowScope[];
   /** Where the name of each call of the form on a list of tokens starts. */
   overTokens: number[];
@@ -194,11 +194,7 @@ const analyze = (
       };
     }
     const expression = lowerToTypeScript(tree, checkedTree, inlineMetric);
-    return {
-      kind: "metric",
-      expression,
-      body: lowerMetricBody(tree, checkedTree, inlineMetric, expression),
-    };
+    return { kind: "metric", expression, body: `return ${expression};` };
   };
 
   return {

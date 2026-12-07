@@ -9,7 +9,6 @@
  */
 import { analyzeExpression } from "./expression";
 import {
-  accumulatorWord,
   expressionFunctions,
   isListOnly,
   signatureOf,
@@ -72,13 +71,11 @@ const rules = [
   "A place whose tokens carry no attributes is its count only: no function on a list works on it.",
   "A parameter stands for its value, and so does a metric. A metric cannot read itself.",
   'A name that is not one plain word is written between double quotes: `"Served today"`.',
-  "`let name = value in body` gives a value a name for the rest of the expression. Several follow one another without parentheses, each on a line of its own.",
   "Where a function has nothing to compute from, it gives 0, or its last argument where it takes an `otherwise`.",
   "A function is written before its arguments, in capitals: `ROUND(RATIO(Infected, Population) * 100)`.",
-  "Comparisons are `<`, `<=`, `>`, `>=`, `=` and `<>`. Conditions combine with `AND`, `OR`, `NOT` and `=>` (implies).",
+  "Comparisons are `<`, `<=`, `>`, `>=`, `=` and `<>`. Conditions combine with `AND`, `OR` and `NOT`.",
   "What works on a list of tokens takes the list first, then what it computes for each token: `SUM(Queue, .wait * .priority)`, `FILTER(Queue, .urgent)`.",
   "`SUM`, `AVERAGE`, `MIN` and `MAX` are over the tokens of a list only where the argument after the list reads the token: `MAX(Queue, .wait)`. Where it reads none, every argument is a number: `MAX(Queue, Served)` is the larger of two counts.",
-  `\`REDUCE(list, step, initial)\` builds a number token by token. In \`step\`, \`${accumulatorWord}\` is the result so far: \`REDUCE(Queue, MAX(${accumulatorWord}, .wait), 0)\`.`,
 ];
 
 const describeFunction = (entry: ExpressionFunction): string[] => [

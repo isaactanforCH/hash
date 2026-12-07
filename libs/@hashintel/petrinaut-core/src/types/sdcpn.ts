@@ -417,8 +417,8 @@ export type Metric = {
 /**
  * A constraint is a condition the model is meant to keep, written in the
  * expression language over the places, parameters and metrics of the root
- * net. It holds at one instant, or reads a whole run through `ALWAYS`,
- * `EVENTUALLY` and `UNTIL`.
+ * net. It holds at one instant, or reads a whole run through `ALWAYS` and
+ * `EVENTUALLY`.
  */
 export type ModelConstraint = {
   id: ID;

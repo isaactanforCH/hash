@@ -940,7 +940,6 @@ export type {
 
 export {
   analyzeExpression,
-  evaluateBindings,
   evaluateExpression,
   expressionFunctions,
   functionNamed,

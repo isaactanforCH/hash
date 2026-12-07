@@ -7,12 +7,12 @@ const spellings: Partial<Record<BinaryOperator, string>> = {
 };
 
 /**
- * An expression on one line: one space around an operator, one after a
- * comma, and functions and the words AND, OR, NOT, TRUE, FALSE in capitals.
- * Parentheses and the order of the text stay as written. The tree must hold
- * no `missing` node.
+ * An expression as the editor leaves it, on one line: one space around an
+ * operator, one after a comma, and functions and the words AND, OR, NOT,
+ * TRUE, FALSE in capitals. Parentheses and the order of the text stay as
+ * written. The tree must hold no `missing` node.
  */
-const formatInline = (tree: ExpressionNode): string => {
+export const formatExpression = (tree: ExpressionNode): string => {
   switch (tree.kind) {
     case "number":
       // A number too large for a double reads as Infinity, which is no number in the text.
@@ -22,31 +22,20 @@ const formatInline = (tree: ExpressionNode): string => {
     case "reference":
       return writeName(tree.name);
     case "group":
-      return `(${formatInline(tree.inner)})`;
+      return `(${formatExpression(tree.inner)})`;
     case "path":
       return `.${tree.attribute}`;
     case "access":
-      return `${formatInline(tree.target)}.${tree.attribute}`;
-    case "let":
-      return `let ${tree.name} = ${formatInline(tree.value)} in ${formatInline(tree.body)}`;
+      return `${formatExpression(tree.target)}.${tree.attribute}`;
     case "unary":
       return tree.operator === "-"
-        ? `-${formatInline(tree.operand)}`
-        : `NOT ${formatInline(tree.operand)}`;
+        ? `-${formatExpression(tree.operand)}`
+        : `NOT ${formatExpression(tree.operand)}`;
     case "binary":
-      return `${formatInline(tree.left)} ${spellings[tree.operator] ?? tree.operator} ${formatInline(tree.right)}`;
+      return `${formatExpression(tree.left)} ${spellings[tree.operator] ?? tree.operator} ${formatExpression(tree.right)}`;
     case "call":
-      return `${tree.callee}(${tree.args.map(formatInline).join(", ")})`;
+      return `${tree.callee}(${tree.args.map(formatExpression).join(", ")})`;
     case "missing":
       throw new Error("An expression with a missing operand has no format");
   }
 };
-
-/**
- * An expression as the editor leaves it. Each `let` it opens with takes a
- * line of its own, and the expression that uses them the last one.
- */
-export const formatExpression = (tree: ExpressionNode): string =>
-  tree.kind === "let"
-    ? `let ${tree.name} = ${formatInline(tree.value)} in\n${formatExpression(tree.body)}`
-    : formatInline(tree);

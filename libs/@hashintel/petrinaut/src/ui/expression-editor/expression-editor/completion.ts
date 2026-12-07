@@ -7,7 +7,6 @@ import { showTooltip, type EditorView, type Tooltip } from "@codemirror/view";
 import {
   expressionFunctions,
   functionNamed,
-  parameterAt,
   parametersOf,
   signatureOf,
   valuesOfModel,
@@ -267,70 +266,18 @@ export const completeNames = (
     };
     return matching(from, [count], typed);
   }
-  // An argument that takes one of a few words lists those words.
-  const around = callAround(analysis, context.pos);
-  const entry = around ? functionNamed(around.call.callee) : undefined;
-  const expected =
-    around && entry
-      ? parameterAt(entry, around.argument, around.overTokens)
-      : undefined;
-  if (expected?.type === "choice" && (word || context.explicit)) {
-    return matching(
-      from,
-      (expected.choices ?? []).map((choice) => ({
-        label: choice,
-        type: "keyword",
-        section: { name: expected.name, rank: 0 },
-      })),
-      typed,
-    );
-  }
   if (!word && !context.explicit) {
     return null;
   }
   const values = valuesOfModel(model);
-  const locals: string[] = [];
-  if (analysis.tree) {
-    walkExpression(analysis.tree, (node) => {
-      if (
-        node.kind === "let" &&
-        node.name !== "" &&
-        context.pos >= node.body.from &&
-        context.pos <= node.body.to
-      ) {
-        locals.push(node.name);
-      }
-    });
-  }
-  // The functions computing per token around the caret, innermost first.
-  const rows = analysis.rowScopes
-    .filter((scope) => context.pos >= scope.from && context.pos <= scope.to)
-    .toReversed();
-  const [row] = rows;
+  // The innermost function computing per token around the caret.
+  const row = analysis.rowScopes.findLast(
+    (scope) => context.pos >= scope.from && context.pos <= scope.to,
+  );
   const self = target.kind === "metric" ? target.self : undefined;
   const options: Completion[] = [
     // The attributes of the token at hand, written whole: `.wait`.
     ...(row ? attributesOf(row.place, ".") : []),
-    ...rows.flatMap((scope) =>
-      scope.names.map((name): Completion => ({
-        label: name,
-        type: "parameter-name",
-        section: { name: "Named here", rank: 0 },
-      })),
-    ),
-    ...locals.map((name): Completion => ({
-      label: name,
-      type: "local",
-      section: { name: "Named here", rank: 0 },
-    })),
-    {
-      label: "let",
-      apply: "let ",
-      type: "keyword",
-      detail: "name = value in …",
-      info: "Gives a value a name, to use in the expression after in.",
-      section: { name: "Functions", rank: 4 },
-    },
     ...model.places.map((place): Completion => ({
       label: place.name,
       apply: writeName(place.name),

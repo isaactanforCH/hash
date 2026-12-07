@@ -155,7 +155,6 @@ const labelOf = (node: ExpressionNode): string => {
     case "boolean":
       return String(node.value);
     case "reference":
-    case "let":
       return node.name;
     case "unary":
     case "binary":
@@ -182,8 +181,6 @@ const partsOf = (node: ExpressionNode): ExpressionNode[] => {
       return node.args;
     case "access":
       return [node.target];
-    case "let":
-      return [node.value, node.body];
     case "group":
       return [node.inner];
     case "number":

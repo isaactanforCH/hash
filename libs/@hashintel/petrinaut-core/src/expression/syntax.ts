@@ -5,7 +5,7 @@ export type ExpressionToken = {
     | "number"
     | "name"
     | "quotedName"
-    /** `and`, `or`, `not`, `true`, `false`, `let`, `in`, in any case. */
+    /** `and`, `or`, `not`, `true`, `false`, in any case. */
     | "keyword"
     | "operator"
     | "open"
@@ -24,8 +24,7 @@ export type BinaryOperator =
   | ArithmeticOperator
   | ComparisonOperator
   | "and"
-  | "or"
-  | "=>";
+  | "or";
 
 export const isArithmetic = (
   operator: BinaryOperator,
@@ -48,16 +47,6 @@ export type CallNode = Span & {
 };
 
 export type ReferenceNode = Span & { kind: "reference"; name: string };
-
-/** `let name = value in body`: a value given a name for the length of `body`. */
-export type LetNode = Span & {
-  kind: "let";
-  /** Empty where the text lacks the name. */
-  name: string;
-  nameSpan: Span;
-  value: ExpressionNode;
-  body: ExpressionNode;
-};
 
 /** `target.name`: the `.count` of a list of tokens. */
 export type AccessNode = Span & {
@@ -90,7 +79,6 @@ export type ExpressionNode =
   | CallNode
   | AccessNode
   | PathNode
-  | LetNode
   /** Parentheses the text has: kept so formatting leaves them where they are. */
   | (Span & { kind: "group"; inner: ExpressionNode })
   /** Where the text lacks an operand: the tree stays whole around it. */
@@ -107,7 +95,7 @@ export type ExpressionDiagnostic = Span & {
   fix?: { label: string; replacement: string };
 };
 
-const keywords = ["and", "or", "not", "true", "false", "let", "in"] as const;
+const keywords = ["and", "or", "not", "true", "false"] as const;
 
 type Keyword = (typeof keywords)[number];
 
@@ -161,10 +149,6 @@ export const walkExpression = (
       break;
     case "access":
       walkExpression(node.target, visit);
-      break;
-    case "let":
-      walkExpression(node.value, visit);
-      walkExpression(node.body, visit);
       break;
     case "number":
     case "boolean":

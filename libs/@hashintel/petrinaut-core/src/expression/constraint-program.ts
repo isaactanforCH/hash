@@ -1,4 +1,4 @@
-import { bind, lowerToTypeScript, type Scope } from "./lower";
+import { lowerToTypeScript } from "./lower";
 import {
   isArithmetic,
   windowOf,
@@ -34,18 +34,11 @@ export type ConstraintNode =
   | { kind: "constant"; value: boolean }
   | { kind: "not"; operand: ConstraintNode }
   | { kind: "and" | "or"; operands: ConstraintNode[] }
-  | { kind: "implies"; left: ConstraintNode; right: ConstraintNode }
   | {
       kind: "always" | "eventually";
       /** Null for the rest of the run. */
       window: TimeWindow | null;
       operand: ConstraintNode;
-    }
-  | {
-      kind: "until";
-      window: TimeWindow | null;
-      hold: ConstraintNode;
-      release: ConstraintNode;
     };
 
 /**
@@ -92,25 +85,18 @@ const horizonOf = (node: ConstraintNode): number => {
     case "and":
     case "or":
       return Math.max(0, ...node.operands.map(horizonOf));
-    case "implies":
-      return Math.max(horizonOf(node.left), horizonOf(node.right));
     case "always":
     case "eventually":
       return node.window === null
         ? Number.POSITIVE_INFINITY
         : node.window.to + horizonOf(node.operand);
-    case "until":
-      return node.window === null
-        ? Number.POSITIVE_INFINITY
-        : node.window.to +
-            Math.max(horizonOf(node.hold), horizonOf(node.release));
   }
 };
 
 /**
  * Lowers a checked constraint to its program. Each comparison becomes an
- * atom, and the words, the functions AND and OR and the functions that read
- * a run become the formula. The tree must check as a condition.
+ * atom, and the words and the functions that read a run become the formula.
+ * The tree must check as a condition.
  */
 export const lowerConstraint = (
   tree: ExpressionNode,
@@ -130,45 +116,23 @@ export const lowerConstraint = (
     ),
   });
 
-  const lower = (node: ExpressionNode, scope: Scope): ConstraintNode => {
+  const lower = (node: ExpressionNode): ConstraintNode => {
     const write = (part: ExpressionNode) =>
-      lowerToTypeScript(part, checked, inlineMetric, scope);
+      lowerToTypeScript(part, checked, inlineMetric);
     switch (node.kind) {
       case "group":
-        return lower(node.inner, scope);
+        return lower(node.inner);
       case "boolean":
         return { kind: "constant", value: node.value };
-      // A named number is written out in the atoms that read it, and a named
-      // condition is lowered again wherever its name stands.
-      case "let":
-        return lower(node.body, bind(node, scope, []));
-      case "reference": {
-        const named = scope.get(node.name);
-        const isCondition = checked.types.get(node)?.type === "boolean";
-        if (isCondition && named && "node" in named) {
-          return lower(named.node, named.named);
-        }
-        break;
-      }
       case "unary":
         if (node.operator === "not") {
-          return { kind: "not", operand: lower(node.operand, scope) };
+          return { kind: "not", operand: lower(node.operand) };
         }
         break;
       case "binary": {
         const { operator } = node;
         if (operator === "and" || operator === "or") {
-          return flatten(operator, [
-            lower(node.left, scope),
-            lower(node.right, scope),
-          ]);
-        }
-        if (operator === "=>") {
-          return {
-            kind: "implies",
-            left: lower(node.left, scope),
-            right: lower(node.right, scope),
-          };
+          return flatten(operator, [lower(node.left), lower(node.right)]);
         }
         if (isArithmetic(operator)) {
           break;
@@ -182,32 +146,17 @@ export const lowerConstraint = (
         return { kind: "atom", atom: atoms.length - 1 };
       }
       case "call": {
-        const [first, second] = node.args;
-        const operands = () => node.args.map((arg) => lower(arg, scope));
-        switch (node.callee) {
-          case "AND":
-            return flatten("and", operands());
-          case "OR":
-            return flatten("or", operands());
-          case "ALWAYS":
-          case "EVENTUALLY":
-            return {
-              kind: node.callee === "ALWAYS" ? "always" : "eventually",
-              window: windowOf(node.args.slice(1)),
-              operand: lower(first!, scope),
-            };
-          case "UNTIL":
-            return {
-              kind: "until",
-              window: windowOf(node.args.slice(2)),
-              hold: lower(first!, scope),
-              release: lower(second!, scope),
-            };
-          default:
-            break;
+        const [condition, ...bounds] = node.args;
+        if (node.callee === "ALWAYS" || node.callee === "EVENTUALLY") {
+          return {
+            kind: node.callee === "ALWAYS" ? "always" : "eventually",
+            window: windowOf(bounds),
+            operand: lower(condition!),
+          };
         }
         break;
       }
+      case "reference":
       case "access":
       case "path":
       case "number":
@@ -217,7 +166,7 @@ export const lowerConstraint = (
     throw new Error("A constraint is built from conditions");
   };
 
-  const formula = lower(tree, new Map());
+  const formula = lower(tree);
   const horizon = horizonOf(formula);
   return {
     atoms,

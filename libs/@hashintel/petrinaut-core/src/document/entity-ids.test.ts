@@ -565,7 +565,7 @@ describe("a rename in the expressions of the document", () => {
       { id: "Longest", code: "// expression: MAX(Queue, .wait)\nreturn 0;" },
       {
         id: "Pressure",
-        code: "// expression: let wait = Waiting in wait + Longest\nreturn 0;",
+        code: "// expression: Waiting + Longest\nreturn 0;",
       },
       {
         id: "ByHand",
@@ -596,9 +596,7 @@ describe("a rename in the expressions of the document", () => {
     expect(expressionOf(sdcpn, "Waiting")).toBe("Line.count * service_rate");
     expect(expressionOf(sdcpn, "Longest")).toBe("MAX(Line, .wait)");
     // It reads the place through the metrics it reads: its text stays.
-    expect(expressionOf(sdcpn, "Pressure")).toBe(
-      "let wait = Waiting in wait + Longest",
-    );
+    expect(expressionOf(sdcpn, "Pressure")).toBe("Waiting + Longest");
     expect(sdcpn.metrics!.map(({ code }) => code).join("\n")).not.toContain(
       "Queue",
     );
@@ -618,7 +616,7 @@ describe("a rename in the expressions of the document", () => {
     expect(effects.unrewritten).toEqual([]);
   });
 
-  it("writes the new id of a token attribute where it is read from a token, and leaves a value a `let` names", () => {
+  it("writes the new id of a token attribute where it is read from a token", () => {
     const { sdcpn } = renameEntityId(written, {
       kind: "typeElement",
       componentId: null,
@@ -627,9 +625,7 @@ describe("a rename in the expressions of the document", () => {
       to: "delay",
     });
     expect(expressionOf(sdcpn, "Longest")).toBe("MAX(Queue, .delay)");
-    expect(expressionOf(sdcpn, "Pressure")).toBe(
-      "let wait = Waiting in wait + Longest",
-    );
+    expect(expressionOf(sdcpn, "Pressure")).toBe("Waiting + Longest");
     expect(sdcpn.constraints![1]!.expression).toBe("SUM(Queue, .delay) < 100");
     expectBodiesToFollow(sdcpn);
   });
@@ -641,9 +637,7 @@ describe("a rename in the expressions of the document", () => {
       from: "Waiting",
       to: "BacklogSize",
     }).sdcpn;
-    expect(expressionOf(metric, "Pressure")).toBe(
-      "let wait = BacklogSize in wait + Longest",
-    );
+    expect(expressionOf(metric, "Pressure")).toBe("BacklogSize + Longest");
     expect(metric.metrics![3]!.code).toBe(
       "return metrics.BacklogSize + state.places.Queue.count;",
     );

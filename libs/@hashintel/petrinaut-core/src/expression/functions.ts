@@ -10,8 +10,7 @@ export type ValueType = "number" | "boolean" | "tokens";
 
 export type FunctionParameter = {
   name: string;
-  /** `choice` takes one of the words in `choices`, written as it is. */
-  type: ValueType | "choice";
+  type: ValueType;
   /**
    * A number written in the text, not computed: the bounds of a time window,
    * which are known before a run starts.
@@ -22,9 +21,6 @@ export type FunctionParameter = {
    * that token is read as `.name`.
    */
   perToken?: boolean;
-  /** Also reads the result so far, as `acc`. */
-  accumulator?: boolean;
-  choices?: readonly string[];
 };
 
 export type FunctionGroup = "math" | "logic" | "time" | "tokens";
@@ -47,9 +43,8 @@ export type ExpressionFunction = {
   name: string;
   /** The parameters of the form that takes values. None for a function of lists only. */
   required: readonly FunctionParameter[];
-  /** After the required ones: all given or none, or any first few where `optionalInOrder`. */
+  /** After the required ones: all given or none. */
   optional?: readonly FunctionParameter[];
-  optionalInOrder?: boolean;
   /** After the required ones, any number of times. */
   rest?: FunctionParameter;
   /** The form that works on a list of tokens: what follows the list. */
@@ -75,11 +70,6 @@ const condition: FunctionParameter = { name: "condition", type: "boolean" };
 const tokens: FunctionParameter = { name: "tokens", type: "tokens" };
 const otherwise: FunctionParameter = { name: "otherwise", type: "number" };
 const valuePerToken: FunctionParameter = { ...value, perToken: true };
-
-/** How a percentile that falls between two numbers is chosen. */
-const percentileMethods = ["linear", "lower", "higher", "nearest"] as const;
-
-export type PercentileMethod = (typeof percentileMethods)[number];
 
 const window: FunctionParameter[] = [
   { name: "from", type: "number", literal: true },
@@ -124,15 +114,11 @@ const ofOneNumber = (
   math,
 });
 
-/** A function that reads a whole run, with its window. */
-const temporal = (
-  name: string,
-  required: FunctionParameter[],
-  description: string,
-): ExpressionFunction => ({
+/** A function that reads a whole run: a condition, with its window. */
+const temporal = (name: string, description: string): ExpressionFunction => ({
   name,
   group: "time",
-  required,
+  required: [condition],
   optional: window,
   result: "boolean",
   temporal: true,
@@ -183,22 +169,6 @@ export const expressionFunctions: readonly ExpressionFunction[] = [
     description: "One value where the condition holds, the other where not.",
   },
   {
-    name: "AND",
-    group: "logic",
-    required: [condition],
-    rest: condition,
-    result: "boolean",
-    description: "Holds where every condition holds.",
-  },
-  {
-    name: "OR",
-    group: "logic",
-    required: [condition],
-    rest: condition,
-    result: "boolean",
-    description: "Holds where one of the conditions holds.",
-  },
-  {
     name: "RATIO",
     group: "math",
     required: [
@@ -221,65 +191,13 @@ export const expressionFunctions: readonly ExpressionFunction[] = [
     result: "tokens",
     description: "The tokens the condition holds for.",
   },
-  {
-    name: "REDUCE",
-    group: "tokens",
-    required: [],
-    overTokens: {
-      required: [
-        { name: "step", type: "number", perToken: true, accumulator: true },
-        { name: "initial", type: "number" },
-      ],
-      result: "number",
-    },
-    result: "number",
-    description:
-      "One number built token by token: it starts as the initial value, and the step gives what it is after one more token.",
-  },
-  {
-    name: "MEDIAN",
-    group: "tokens",
-    required: [],
-    overTokens: {
-      required: [valuePerToken],
-      optional: [otherwise],
-      result: "number",
-    },
-    result: "number",
-    description:
-      "The middle value of the tokens once sorted. For none it gives the last argument, or 0 without one.",
-  },
-  {
-    name: "PERCENTILE",
-    group: "tokens",
-    required: [],
-    overTokens: {
-      required: [valuePerToken, { name: "share", type: "number" }],
-      optional: [
-        { name: "method", type: "choice", choices: percentileMethods },
-        otherwise,
-      ],
-      result: "number",
-    },
-    optionalInOrder: true,
-    result: "number",
-    description:
-      "The value below which the share of the tokens lies, the share from 0 to 1: 0.95 is the 95th percentile. Between two values it is linear unless the method says lower, higher or nearest.",
-  },
   temporal(
     "ALWAYS",
-    [condition],
     "Holds where the condition holds at every instant: of the rest of the run, or of the window from..to counted from now.",
   ),
   temporal(
     "EVENTUALLY",
-    [condition],
     "Holds where the condition holds at some instant: of the rest of the run, or of the window from..to counted from now.",
-  ),
-  temporal(
-    "UNTIL",
-    [condition, { name: "release", type: "boolean" }],
-    "Holds where the release condition comes true, in the window if one is given, and the first condition holds at every instant before.",
   ),
 ];
 
@@ -328,9 +246,6 @@ export const parameterAt = (
   const { required, optional, rest } = parametersOf(entry, overTokens);
   return required[index] ?? rest ?? optional[index - required.length];
 };
-
-/** The name the result so far has inside a REDUCE. */
-export const accumulatorWord = "acc";
 
 /** A function as its hint writes it: `ALWAYS(condition, [from, to])`. */
 export const signatureOf = (

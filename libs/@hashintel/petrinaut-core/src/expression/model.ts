@@ -33,21 +33,13 @@ export type ExpressionTarget =
   | { kind: "metric"; self?: string }
   | { kind: "constraint" };
 
-export type ReferenceTarget =
-  | "place"
-  | "parameter"
-  | "metric"
-  /** A value named by a `let` around the name. */
-  | "local"
-  /** The result so far in a REDUCE. */
-  | "accumulator"
-  | "unknown";
+export type ReferenceTarget = "place" | "parameter" | "metric" | "unknown";
 
 /** What a name of the model stands for. */
 export const resolveName = (
   model: ExpressionModel,
   name: string,
-): "place" | "parameter" | "metric" | "unknown" => {
+): ReferenceTarget => {
   if (model.places.some((place) => place.name === name)) {
     return "place";
   }

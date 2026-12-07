@@ -9,7 +9,6 @@ import {
 
 /** How tightly an operator binds: a higher one is read first. */
 const precedence: Record<BinaryOperator, number> = {
-  "=>": 1,
   or: 2,
   and: 3,
   "<": 5,
@@ -29,8 +28,8 @@ const notOperand = 5;
 const negateOperand = 8;
 /** `!` takes one operand and no operator after it, as in TypeScript. */
 const bangOperand = 10;
-/** `a ^ b ^ c` is `a ^ (b ^ c)`, and `a => b => c` is `a => (b => c)`. */
-const rightAssociative = new Set<BinaryOperator>(["^", "=>"]);
+/** `a ^ b ^ c` is `a ^ (b ^ c)`. */
+const rightAssociative = new Set<BinaryOperator>(["^"]);
 
 /** The TypeScript spellings are read as the operators they mean. */
 const operatorSpellings: Record<string, BinaryOperator> = {
@@ -218,45 +217,6 @@ export const parseExpression = (
         }
         if (keyword === "not") {
           return unary("not", notOperand);
-        }
-        if (keyword === "let") {
-          index += 1;
-          const named = peek()?.kind === "name" ? peek() : undefined;
-          if (named) {
-            index += 1;
-          } else {
-            expected("a name for the value");
-          }
-          const equals = peek();
-          if (equals?.kind === "operator" && equals.text === "=") {
-            index += 1;
-          } else {
-            expected('"="');
-          }
-          const value = parseBinary(0);
-          const closing = peek();
-          if (closing?.kind === "keyword" && keywordOf(closing.text) === "in") {
-            index += 1;
-          } else {
-            expected('"in", then the expression that uses the value');
-          }
-          const body = parseBinary(0);
-          return {
-            kind: "let",
-            name: named?.text ?? "",
-            nameSpan: named
-              ? { from: named.from, to: named.to }
-              : { from: token.to, to: token.to },
-            value,
-            body,
-            from: token.from,
-            to: body.to,
-          };
-        }
-        // `AND(a, b)` and `OR(a, b)`: the function forms of the two words.
-        if ((keyword === "and" || keyword === "or") && next?.kind === "open") {
-          index += 2;
-          return parseCall(token, next, () => parseBinary(0));
         }
         return missing();
       }

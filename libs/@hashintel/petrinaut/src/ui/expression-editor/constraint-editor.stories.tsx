@@ -34,16 +34,7 @@ export const Response: Story = {
     preset: {
       ...epidemic,
       expression:
-        "ALWAYS(Infected.count > 300 => EVENTUALLY(Infected.count < 150, 0, 30))",
-    },
-  },
-};
-
-export const Until: Story = {
-  args: {
-    preset: {
-      ...epidemic,
-      expression: "UNTIL(Susceptible.count > 100, Recovered.count > 500)",
+        "ALWAYS(NOT Infected.count > 300 OR EVENTUALLY(Infected.count < 150, 0, 30))",
     },
   },
 };

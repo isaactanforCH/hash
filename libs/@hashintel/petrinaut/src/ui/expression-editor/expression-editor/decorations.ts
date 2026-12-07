@@ -1,7 +1,7 @@
 /**
  * What the expression editor draws over its text: names as chips, calls as
- * function nodes, the marks of keywords, numbers and `.count`, the value of
- * each `let`, and the line under what is in error.
+ * function nodes, the marks of keywords, numbers and `.count`, and the line
+ * under what is in error.
  */
 import { StateField, type EditorState, type Range } from "@codemirror/state";
 import {
@@ -12,9 +12,7 @@ import {
 } from "@codemirror/view";
 
 import {
-  evaluateBindings,
   functionNamed,
-  valuesOfModel,
   walkExpression,
   type ExpressionDiagnostic,
   type ExpressionNode,
@@ -24,7 +22,7 @@ import {
 
 import { analysisField, contextField, setContext, typingField } from "./state";
 
-type ChipTarget = "place" | "parameter" | "metric" | "local" | "attribute";
+type ChipTarget = "place" | "parameter" | "metric" | "attribute";
 
 /**
  * How an error touches a chip: `own` where the error is the name itself,
@@ -32,15 +30,14 @@ type ChipTarget = "place" | "parameter" | "metric" | "local" | "attribute";
  */
 type ChipError = "own" | "within" | null;
 
-/** What a name is drawn as a chip for. The result so far of a REDUCE is not. */
+/** What a name is drawn as a chip for. */
 const chipTargetOf = (target: ReferenceTarget): ChipTarget | null =>
-  target === "unknown" || target === "accumulator" ? null : target;
+  target === "unknown" ? null : target;
 
 const chipTitles: Record<ChipTarget, string> = {
   place: "Place: the list of its tokens",
   parameter: "Parameter",
   metric: "Metric",
-  local: "A value named in this expression",
   attribute: "An attribute of the token",
 };
 
@@ -144,7 +141,7 @@ const countJoints = (state: EditorState): Map<number, ChipTarget> => {
 
 const chipsOf = (state: EditorState): DecorationSet => {
   const typingAt = state.field(typingField);
-  const { references, tree, memberScopes } = state.field(analysisField);
+  const { references, memberScopes } = state.field(analysisField);
   const { model } = state.field(contextField);
   const errors = markedErrors(state);
   const joints = countJoints(state);
@@ -216,14 +213,6 @@ const chipsOf = (state: EditorState): DecorationSet => {
       );
     }
   }
-  // The name a `let` gives is drawn as the chip its uses are drawn as.
-  if (tree) {
-    walkExpression(tree, (node) => {
-      if (node.kind === "let" && node.name !== "") {
-        addChip(node.name, "local", node.nameSpan.from, node.nameSpan.to);
-      }
-    });
-  }
   return Decoration.set(chips, true);
 };
 
@@ -246,10 +235,7 @@ export const chipField = StateField.define<DecorationSet>({
 const markOf = (className: string) => Decoration.mark({ class: className });
 
 const keywordMark = markOf("cm-expression-keyword");
-const bindingWordMark = markOf("cm-expression-binding");
 const numberMark = markOf("cm-expression-number");
-const arrowMark = markOf("cm-expression-arrow");
-const parameterMark = markOf("cm-expression-parameter");
 const propertyMark = markOf("cm-expression-property");
 const pathDotMark = markOf("cm-expression-path-dot");
 const errorMark = markOf("cm-expression-error");
@@ -268,33 +254,18 @@ const joinedPropertyMark = (
     attributes: { "data-target": target, "data-part": part },
   });
 
-/**
- * The words of a condition, the words of a `let`, numbers, the names a
- * function gives its token and its result so far, `.count` and the dot of a
- * path, each in its own style.
- */
+/** The words of a condition, numbers, `.count` and the dot of a path, each in its own style. */
 export const syntaxMarks = EditorView.decorations.compute(
   [analysisField, typingField],
   (state) => {
-    const { tokens, tree, references, memberScopes } =
-      state.field(analysisField);
+    const { tokens, tree, memberScopes } = state.field(analysisField);
     const joints = countJoints(state);
     const marks: Range<Decoration>[] = [];
     for (const token of tokens) {
       if (token.kind === "number") {
         marks.push(numberMark.range(token.from, token.to));
-      } else if (token.kind === "operator" && token.text === "=>") {
-        marks.push(arrowMark.range(token.from, token.to));
       } else if (token.kind === "keyword") {
-        const word = token.text.toLowerCase();
-        const mark =
-          word === "let" || word === "in" ? bindingWordMark : keywordMark;
-        marks.push(mark.range(token.from, token.to));
-      }
-    }
-    for (const reference of references) {
-      if (reference.target === "accumulator") {
-        marks.push(parameterMark.range(reference.from, reference.to));
+        marks.push(keywordMark.range(token.from, token.to));
       }
     }
     for (const scope of memberScopes) {
@@ -403,10 +374,6 @@ export const functionNodes = EditorView.decorations.compute(
         case "access":
           visit(node.target, depth);
           break;
-        case "let":
-          visit(node.value, depth);
-          visit(node.body, depth);
-          break;
         case "number":
         case "boolean":
         case "reference":
@@ -435,26 +402,6 @@ export const errorMarks = EditorView.decorations.compute(
     ),
 );
 
-class BindingValueWidget extends WidgetType {
-  readonly text: string;
-
-  constructor(text: string) {
-    super();
-    this.text = text;
-  }
-
-  override eq(other: BindingValueWidget): boolean {
-    return other.text === this.text;
-  }
-
-  override toDOM(): HTMLElement {
-    const dom = document.createElement("span");
-    dom.className = "cm-expression-binding-value";
-    dom.textContent = this.text;
-    return dom;
-  }
-}
-
 /** A number as the editor writes it: six significant digits at most. */
 export const formatNumber = (value: number): string =>
   String(Number(value.toPrecision(6)));
@@ -472,41 +419,3 @@ export const writeValue = (value: ExpressionValue): string | null => {
   }
   return `${value.count} token${value.count === 1 ? "" : "s"}`;
 };
-
-/**
- * The value of each `let` the expression opens with, at the end of its line.
- * A `let` that shares its line with what follows shows none: there is no
- * place for it that reads as its own.
- */
-export const bindingValues = EditorView.decorations.compute(
-  [analysisField, contextField],
-  (state) => {
-    const analysis = state.field(analysisField);
-    const { tree, diagnostics } = analysis;
-    if (
-      !tree ||
-      diagnostics.some((diagnostic) => diagnostic.severity === "error")
-    ) {
-      return Decoration.none;
-    }
-    const { model } = state.field(contextField);
-    const widgets: Range<Decoration>[] = [];
-    for (const { binding, value } of evaluateBindings(
-      tree,
-      analysis,
-      valuesOfModel(model),
-    )) {
-      const lineEnd = state.doc.lineAt(binding.value.to).to;
-      const text = writeValue(value);
-      if (text !== null && lineEnd <= binding.body.from) {
-        widgets.push(
-          Decoration.widget({
-            widget: new BindingValueWidget(`= ${text}`),
-            side: 1,
-          }).range(lineEnd),
-        );
-      }
-    }
-    return Decoration.set(widgets, true);
-  },
-);

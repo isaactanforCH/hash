@@ -19,9 +19,8 @@ export type ExpressionRenames = {
 /**
  * `text` with every name of `renames` written as the name it takes, and how
  * many were. `model` is what the text reads before the change: it says what
- * each name stands for, so a value named by a `let` keeps its name, and an
- * attribute changes only where it is read from the tokens of its place. The
- * rest of the text is left as written.
+ * each name stands for, so an attribute changes only where it is read from
+ * the tokens of its place. The rest of the text is left as written.
  */
 export const renameInExpression = (
   text: string,

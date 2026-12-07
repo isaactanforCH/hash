@@ -262,7 +262,7 @@ describe("assistInstructions", () => {
   it("lists the functions, and those that read a run for a constraint only", () => {
     const forMetric = assistInstructions(model, metric);
     expect(forMetric).toContain("`SUM(tokens, value)`");
-    expect(forMetric).toContain("`REDUCE(tokens, step, initial)`");
+    expect(forMetric).toContain("`FILTER(tokens, condition)`");
     expect(forMetric).not.toContain("ALWAYS(");
     expect(assistInstructions(model, { kind: "constraint" })).toContain(
       "`ALWAYS(condition, [from, to])`",

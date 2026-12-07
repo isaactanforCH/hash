@@ -1,5 +1,4 @@
 import {
-  accumulatorWord,
   expressionFunctions,
   functionNamed,
   parameterAt,
@@ -82,13 +81,9 @@ export type MemberScope = Span & {
 
 /**
  * The argument a function computes per token: where the attributes of the
- * tokens of `place` can be read, and the names that can be read there
- * beside those of the model.
+ * tokens of `place` can be read.
  */
-export type RowScope = Span & {
-  place: string;
-  names: string[];
-};
+export type RowScope = Span & { place: string };
 
 /** The edits that turn one word into another, capped: beyond `limit` it answers `limit + 1`. */
 const editDistance = (left: string, right: string, limit: number): number => {
@@ -178,7 +173,7 @@ const articles: Record<ValueType, string> = {
 };
 
 /** How a message names a logical operator. */
-const logicalOperators = { and: "AND", or: "OR", "=>": "=>" };
+const logicalOperators = { and: "AND", or: "OR" };
 
 const unknown: ExpressionType = { type: "unknown", temporal: false };
 const number: ExpressionType = { type: "number", temporal: false };
@@ -188,8 +183,6 @@ type Row = {
   /** Null where the list is not known to be the tokens of a place. */
   place: string | null;
   attributes: ReadonlyMap<string, "number" | "boolean">;
-  /** Whether the function is a REDUCE, where `acc` is the result so far. */
-  accumulator: boolean;
   /** Set once the argument reads an attribute of the token. */
   read: boolean;
 };
@@ -222,8 +215,6 @@ export const checkExpression = (
   const memberScopes: MemberScope[] = [];
   const rowScopes: RowScope[] = [];
   const overTokens: number[] = [];
-  /** The values named by the `let`s around the part being checked. */
-  const locals = new Map<string, { type: ExpressionType; depth: number }>();
   /** The functions computing per token around the part, outermost first. */
   const rows: Row[] = [];
   const self = target.kind === "metric" ? target.self : undefined;
@@ -311,20 +302,6 @@ export const checkExpression = (
 
   const checkReference = (node: ReferenceNode): ExpressionType => {
     const { name, from, to } = node;
-    // The innermost binding wins: a `let` inside a REDUCE, or the `acc` of a
-    // REDUCE inside the `let`. `depth` is how many functions were around the `let`.
-    const local = locals.get(name);
-    if (
-      name === accumulatorWord &&
-      rows.slice(local?.depth ?? 0).some((row) => row.accumulator)
-    ) {
-      references.push({ name, from, to, target: "accumulator" });
-      return number;
-    }
-    if (local) {
-      references.push({ name, from, to, target: "local" });
-      return local.type;
-    }
     const resolved = resolveName(model, name);
     references.push({ name, from, to, target: resolved });
     if (resolved === "unknown") {
@@ -345,17 +322,7 @@ export const checkExpression = (
         functionNamed(name)
           ? `${asFunction} is a function: write ${asFunction}(…).`
           : `No place, parameter or metric named "${name}".`,
-        suggestion(
-          name,
-          [
-            ...locals.keys(),
-            ...(rows.some((around) => around.accumulator)
-              ? [accumulatorWord]
-              : []),
-            ...allNames,
-          ],
-          writeName,
-        ),
+        suggestion(name, allNames, writeName),
       );
       return unknown;
     }
@@ -457,24 +424,18 @@ export const checkExpression = (
     const row: Row = {
       place,
       attributes: place === null ? new Map() : attributesOf(place),
-      accumulator: parameter.accumulator === true,
       read: false,
     };
     // Where the argument can be written, whether or not it is yet.
     const from = index === 0 ? node.argsFrom : node.separators[index - 1]! + 1;
     const to = node.separators[index] ?? (node.closed ? node.to - 1 : node.to);
     if (place !== null) {
-      rowScopes.push({
-        from,
-        to,
-        place,
-        names: row.accumulator ? [accumulatorWord] : [],
-      });
+      rowScopes.push({ from, to, place });
     }
     rows.push(row);
     const found = typeOf(arg);
     rows.pop();
-    expectType(arg, found, parameter.type as ValueType, entry.name);
+    expectType(arg, found, parameter.type, entry.name);
     return { found, readsToken: row.read };
   };
 
@@ -531,14 +492,9 @@ export const checkExpression = (
     const { required, optional, rest } = parametersOf(entry, listForm);
     const given = node.args.length;
     const most = required.length + optional.length;
-    let fits = given === required.length;
-    if (rest) {
-      fits = given >= required.length;
-    } else if (entry.optionalInOrder || listForm) {
-      fits ||= given > required.length && given <= most;
-    } else {
-      fits ||= optional.length > 0 && given === most;
-    }
+    const fits = rest
+      ? given >= required.length
+      : given === required.length || given === most;
     const whole = node.args.every((arg) => arg.kind !== "missing");
     if (!fits && whole) {
       diagnostics.push({
@@ -594,21 +550,6 @@ export const checkExpression = (
         }
         return;
       }
-      if (parameter.type === "choice") {
-        const choices = parameter.choices ?? [];
-        if (
-          arg.kind !== "missing" &&
-          !(
-            arg.kind === "reference" && choices.includes(arg.name.toLowerCase())
-          )
-        ) {
-          error(
-            arg,
-            `The ${parameter.name} of ${owner} is one of ${choices.join(", ")}.`,
-          );
-        }
-        return;
-      }
       const found = index === 0 ? firstType : typeOf(arg);
       expectType(arg, found, parameter.type, owner);
       // In a metric the function that reads the run is reported by itself.
@@ -627,10 +568,6 @@ export const checkExpression = (
     const [from, to] = literals;
     if (from !== undefined && to !== undefined && from > to) {
       error(node, "A window runs forward: from is at most to.");
-    }
-    const share = entry.name === "PERCENTILE" ? others[1] : undefined;
-    if (share?.kind === "number" && (share.value < 0 || share.value > 1)) {
-      error(share, "A share is from 0 to 1: 0.95 is the 95th percentile.");
     }
 
     if (entry.temporal && target.kind === "metric") {
@@ -668,20 +605,6 @@ export const checkExpression = (
         return checkPath(node);
       case "access":
         return checkAccess(node, typeOf);
-      case "let": {
-        const value = typeOf(node.value);
-        const shadowed = locals.get(node.name);
-        if (node.name !== "") {
-          locals.set(node.name, { type: value, depth: rows.length });
-        }
-        const body = typeOf(node.body);
-        if (shadowed) {
-          locals.set(node.name, shadowed);
-        } else {
-          locals.delete(node.name);
-        }
-        return body;
-      }
       case "call":
         return checkCall(node, typeOf);
       case "unary": {
@@ -697,7 +620,7 @@ export const checkExpression = (
         const { operator } = node;
         const left = typeOf(node.left);
         const right = typeOf(node.right);
-        if (operator === "and" || operator === "or" || operator === "=>") {
+        if (operator === "and" || operator === "or") {
           const owner = logicalOperators[operator];
           expectType(node.left, left, "boolean", owner);
           expectType(node.right, right, "boolean", owner);

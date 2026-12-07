@@ -81,7 +81,7 @@ export const theme = EditorView.theme({
   "&.cm-editor": {
     fontFamily: "var(--fonts-mono, 'JetBrains Mono Variable', monospace)",
     fontSize: "13px",
-    // No ligature: `=>`, `<=` and `<>` are read as the characters they are.
+    // No ligature: `<=`, `>=` and `<>` are read as the characters they are.
     fontVariantLigatures: "none",
     borderRadius: "8px",
     border: "1px solid var(--colors-neutral-a40)",
@@ -190,14 +190,6 @@ export const theme = EditorView.theme({
     borderRadius: "1px",
     verticalAlign: "3px",
   },
-  // A name the expression gives itself: neutral, with no mark.
-  '.cm-expression-chip[data-target="local"], .cm-expression-property-joined[data-target="local"]':
-    {
-      "--chip-fill": "var(--colors-neutral-a30, rgba(0, 0, 0, 0.06))",
-      "--chip-line": "var(--colors-neutral-a50, rgba(0, 0, 0, 0.12))",
-      "--chip-ink": textColor,
-    },
-  '.cm-expression-chip[data-target="local"]::before': { display: "none" },
   // An attribute belongs to the tokens of a place: the place's colour, unfilled.
   '.cm-expression-chip[data-target="attribute"]': {
     "--chip-fill": "transparent",
@@ -260,22 +252,7 @@ export const theme = EditorView.theme({
       "inset 0 1px var(--node-line), inset 0 -1px var(--node-line), inset -1px 0 var(--node-line)",
   },
   ".cm-expression-keyword": { fontWeight: "500" },
-  ".cm-expression-binding": { color: "var(--colors-neutral-s90, #52525b)" },
-  ".cm-expression-binding-value": {
-    marginLeft: "12px",
-    padding: "1px 7px",
-    borderRadius: "999px",
-    backgroundColor: "var(--colors-neutral-a10, rgba(0, 0, 0, 0.04))",
-    color: "var(--colors-neutral-s90, #52525b)",
-    fontSize: "12px",
-  },
   ".cm-expression-number": { color: "var(--colors-neutral-s120)" },
-  // The names a function gives its token and its result so far.
-  ".cm-expression-parameter": {
-    fontStyle: "italic",
-    color: "var(--colors-neutral-s100, #52525b)",
-  },
-  ".cm-expression-arrow": { color: "var(--colors-neutral-s80, #a1a1aa)" },
   // What a list has after its dot, and the dot an attribute is read by.
   ".cm-expression-property": {
     color: "var(--colors-neutral-s110, #646464)",
@@ -387,26 +364,15 @@ export const theme = EditorView.theme({
     borderRadius: "50%",
     boxShadow: "inset 0 0 0 1.5px var(--colors-blue-s100, #1d4ed8)",
   },
-  ".cm-completionIcon-local::after": {
-    width: "9px",
-    height: "9px",
-    borderRadius: "3px",
-    boxShadow: "inset 0 0 0 1.5px var(--colors-neutral-s90, #71717a)",
-  },
   ".cm-completionIcon-property::after": {
     content: '"#"',
     color: "var(--colors-blue-s100, #1d4ed8)",
-  },
-  ".cm-completionIcon-parameter-name::after": {
-    content: '"x"',
-    fontStyle: "italic",
   },
   ".cm-completionIcon-function::after": { content: '"ƒ"' },
   ".cm-completionIcon-math": { color: "var(--colors-orange-s100, #9a3412)" },
   ".cm-completionIcon-logic": { color: "var(--colors-pink-s100, #9d174d)" },
   ".cm-completionIcon-time": { color: "var(--colors-yellow-s100, #854d0e)" },
   ".cm-completionIcon-tokens": { color: "var(--colors-blue-s100, #1d4ed8)" },
-  ".cm-completionIcon-keyword::after": { content: '"="' },
   // CodeMirror sets the width left beside the list on the element itself.
   ".cm-tooltip.cm-completionInfo": {
     ...floatingBox,

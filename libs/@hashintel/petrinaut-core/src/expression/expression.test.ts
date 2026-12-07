@@ -7,7 +7,6 @@ import {
 } from "../hir/lower-typescript";
 import {
   analyzeExpression,
-  evaluateBindings,
   evaluateExpression,
   readMetricExpression,
   staleMetricCodes,
@@ -119,9 +118,6 @@ describe("the grammar", () => {
     ).toBe(
       'NOT ALWAYS(infected.count < 500 AND "Waiting room".count <= 10, 0, 50) OR TRUE',
     );
-    expect(constraint("And(rate > 1, or(rate = 2, rate <> 3))").formatted).toBe(
-      "AND(rate > 1, OR(rate = 2, rate <> 3))",
-    );
     expect(constraint("rate == 2 && !(rate != 3)").formatted).toBe(
       "rate = 2 AND NOT (rate <> 3)",
     );
@@ -201,21 +197,6 @@ describe("names", () => {
     expect(messages(metric("Ping"))).toEqual([
       'This never ends: "Ping" reads "Pong" reads "Ping".',
     ]);
-  });
-
-  it("takes a name a let gives for no metric when it looks for a chain that never ends", () => {
-    const shadowing: ExpressionModel = {
-      places: [],
-      parameters: [],
-      metrics: [
-        { name: "A", expression: "let B = 1 in B + 1" },
-        { name: "B", expression: "A + 1" },
-      ],
-    };
-    expect(
-      analyzeExpression("A + 1", shadowing, { kind: "metric", self: "B" })
-        .diagnostics,
-    ).toEqual([]);
   });
 
   it("reads a long chain of metrics that each read the two before in linear time", () => {
@@ -320,8 +301,6 @@ describe("lists of tokens", () => {
     expect(valueOf("IF(Queue > Served, Queue, Served)")).toBe(5);
     expect(valueOf("ABS(Served - Queue)")).toBe(5);
     expect(valueOf("FILTER(Queue, .urgent) * 10")).toBe(20);
-    expect(valueOf("REDUCE(Queue, acc + .wait, Infected)")).toBe(85);
-    expect(valueOf("let waiting = Queue in waiting * 2")).toBe(10);
     // The long form says the same.
     expect(valueOf("Infected.count + 1")).toBe(valueOf("Infected + 1"));
     expect(bodyOf("Infected + 1")).toBe(bodyOf("Infected.count + 1"));
@@ -337,9 +316,6 @@ describe("lists of tokens", () => {
     );
     expect(valueOf("FILTER(Queue, .urgent)")).toBe(2);
     expect(run(bodyOf("FILTER(Queue, .urgent)")!)).toBe(2);
-    expect(run(bodyOf("let slow = FILTER(Queue, .wait > 10) in slow")!)).toBe(
-      3,
-    );
     // A count is a number, and a constraint compares one.
     expect(constraint("Queue").diagnostics).toMatchObject([
       {
@@ -411,8 +387,8 @@ describe("lists of tokens", () => {
       { name: "Queue", target: "place" },
     ]);
     expect(summed.rowScopes).toEqual([
-      { from: 17, to: 40, place: "Queue", names: [] },
-      { from: 42, to: 48, place: "Queue", names: [] },
+      { from: 17, to: 40, place: "Queue" },
+      { from: 42, to: 48, place: "Queue" },
     ]);
     expect(summed.memberScopes).toEqual([
       { from: 19, to: 23, of: "token", place: "Queue" },
@@ -440,7 +416,7 @@ describe("lists of tokens", () => {
     expect(messages(metric("SUM(Queue, .urgent)"))).toEqual([
       "SUM takes a number, and this is a condition.",
     ]);
-    expect(messages(metric("MEDIAN(Infected, 1)"))).toEqual([
+    expect(messages(metric("FILTER(Infected, TRUE)"))).toEqual([
       'The tokens of "Infected" carry no attributes: there is nothing to compute from them but how many there are.',
     ]);
     expect(messages(metric("SUM(Infected, .wait)"))).toEqual([
@@ -450,27 +426,15 @@ describe("lists of tokens", () => {
   });
 
   it("checks what each function on a list takes", () => {
-    expect(messages(metric("MEDIAN(Queue)"))).toEqual([
-      "MEDIAN is written MEDIAN(tokens, value, [otherwise]).",
+    expect(messages(metric("FILTER(Queue)"))).toEqual([
+      "FILTER is written FILTER(tokens, condition).",
     ]);
     expect(messages(metric("FILTER(rate, TRUE).count"))).toEqual([
       "FILTER takes a list of tokens first, and this is a number.",
     ]);
-    expect(messages(metric("PERCENTILE(Queue, .wait, 95)"))).toEqual([
-      "A share is from 0 to 1: 0.95 is the 95th percentile.",
-    ]);
-    expect(messages(metric("PERCENTILE(Queue, .wait, 0.5, middle)"))).toEqual([
-      "The method of PERCENTILE is one of linear, lower, higher, nearest.",
-    ]);
     expect(messages(metric("SUM(Queue, .wait, 0)"))).toEqual([
       "SUM is written SUM(tokens, value).",
     ]);
-    expect(messages(metric("REDUCE(Queue, acc + .wait)"))).toEqual([
-      "REDUCE is written REDUCE(tokens, step, initial).",
-    ]);
-    expect(
-      metric("PERCENTILE(Queue, .wait, 0.5, lower, 0)").diagnostics,
-    ).toEqual([]);
     expect(metric("1 + SUM(Queue, .wait)").overTokens).toEqual([4]);
     expect(metric("SUM(rate, 2)").overTokens).toEqual([]);
   });
@@ -486,47 +450,12 @@ describe("lists of tokens", () => {
     expect(valueOf("MAX(SUM(Queue, .wait), 100)")).toBe(100);
   });
 
-  it("builds a number token by token with REDUCE", () => {
-    const reduced = metric("REDUCE(Queue, acc + .wait, 0)");
-    expect(reduced.diagnostics).toEqual([]);
-    expect(reduced.references).toMatchObject([
-      { name: "Queue", target: "place" },
-      { name: "acc", target: "accumulator" },
-    ]);
-    expect(reduced.rowScopes).toMatchObject([{ names: ["acc"] }]);
-    expect(valueOf("REDUCE(Queue, acc + .wait, 0)")).toBe(75);
-    expect(valueOf("REDUCE(Queue, MAX(acc, .wait), 0)")).toBe(30);
-    expect(valueOf("REDUCE(FILTER(Queue, .urgent), acc + 1, 0)")).toBe(2);
-    expect(valueOf("REDUCE(Queue, acc + .wait, rate)")).toBe(76.5);
-    expect(messages(metric("acc + 1"))).toEqual([
-      'No place, parameter or metric named "acc".',
-    ]);
-    expect(messages(metric("REDUCE(Queue, .urgent, 0)"))).toEqual([
-      "REDUCE takes a number, and this is a condition.",
-    ]);
-  });
-
-  it("finds the median and other percentiles, by each method", () => {
-    expect(valueOf("MEDIAN(Queue, .wait)")).toBe(12);
-    expect(valueOf("PERCENTILE(Queue, .wait, 0)")).toBe(4);
-    expect(valueOf("PERCENTILE(Queue, .wait, 1)")).toBe(30);
-    expect(valueOf("PERCENTILE(Queue, .wait, 0.9)")).toBeCloseTo(26.4);
-    expect(valueOf("PERCENTILE(Queue, .wait, 0.9, lower)")).toBe(21);
-    expect(valueOf("PERCENTILE(Queue, .wait, 0.9, higher)")).toBe(30);
-    expect(valueOf("PERCENTILE(Queue, .wait, 0.6, nearest)")).toBe(12);
-    expect(valueOf("MEDIAN(FILTER(Queue, .priority > 1), .wait)")).toBe(12);
-  });
-
   it("gives 0, or the last argument, where there is nothing to compute from", () => {
     expect(valueOf("Served.count")).toBe(0);
     expect(valueOf("SUM(Served, .wait)")).toBe(0);
     expect(valueOf("AVERAGE(Served, .wait)")).toBe(0);
     expect(valueOf("AVERAGE(Served, .wait, -1)")).toBe(-1);
     expect(valueOf("MIN(FILTER(Queue, .wait > 100), .wait, 99)")).toBe(99);
-    expect(valueOf("MEDIAN(Served, .wait)")).toBe(0);
-    expect(valueOf("MEDIAN(Served, .wait, 7)")).toBe(7);
-    expect(valueOf("PERCENTILE(Served, .wait, 0.9, linear, 7)")).toBe(7);
-    expect(valueOf("REDUCE(Served, acc + .wait, 3)")).toBe(3);
   });
 
   it("divides with RATIO, giving 0 or the last argument where the whole is 0", () => {
@@ -538,15 +467,10 @@ describe("lists of tokens", () => {
     );
   });
 
-  it("reads the token of the function it is written in, and the result so far of the REDUCE around", () => {
+  it("reads the token of the function it is written in", () => {
     expect(
       valueOf("SUM(Queue, FILTER(Queue, .priority > 2).count * .wait)"),
     ).toBe(75);
-    expect(
-      valueOf(
-        "REDUCE(Queue, SUM(FILTER(Queue, .priority > 2), acc + .wait), 1)",
-      ),
-    ).toBe(41);
   });
 });
 
@@ -570,30 +494,12 @@ describe("lowering", () => {
     "MIN(FILTER(Queue, .wait > 100), .wait, 99)",
     "MAX(Queue, .wait * .priority)",
     "SUM(FILTER(Queue, .priority > 1 AND NOT .urgent), .wait)",
-    "REDUCE(Queue, acc + .wait, 0)",
-    "REDUCE(Queue, MAX(acc, .wait), 0)",
-    "REDUCE(FILTER(Queue, .urgent), acc + 1, 0)",
-    "REDUCE(Served, acc + .wait, 3)",
-    "REDUCE(Queue, SUM(FILTER(Queue, .priority > 2), acc + .wait), 1)",
-    "MEDIAN(Queue, .wait)",
-    "MEDIAN(Served, .wait, 7)",
-    "MEDIAN(FILTER(Queue, .priority > 1), .wait)",
-    "PERCENTILE(Queue, .wait, 0)",
-    "PERCENTILE(Queue, .wait, 1)",
-    "PERCENTILE(Queue, .wait, 0.9)",
-    "PERCENTILE(Queue, .wait, 0.9, lower)",
-    "PERCENTILE(Queue, .wait, 0.9, higher)",
-    "PERCENTILE(Queue, .wait, 0.6, nearest)",
-    "PERCENTILE(Served, .wait, 0.9, linear, 7)",
-    "PERCENTILE(Queue, .wait, -0.5)",
     "RATIO(Infected.count, Population)",
     "RATIO(Infected.count, Recovered.count, -1)",
     "- -rate",
     "(-2) ^ 2 - -(-1)",
-    "let acc = 100 in REDUCE(Queue, acc + .wait, 0)",
     "SUM(Queue, FILTER(Queue, .priority > 2).count * .wait)",
-    "let slow = FILTER(Queue, .priority > 1) in let top = MAX(slow, .wait) in top - MEDIAN(slow, .wait)",
-    "let limit = 10 in FILTER(Queue, .wait > limit).count + FILTER(Queue, .wait > limit * 2).count",
+    "MAX(FILTER(Queue, .priority > 1), .wait) - AVERAGE(FILTER(Queue, .priority > 1), .wait)",
   ];
 
   /** The net the model stands for, as the metric surface is checked against it. */
@@ -628,9 +534,6 @@ describe("lowering", () => {
     expect(bodyOf("SUM(FILTER(Queue, .priority > 1), .wait)")).toBe(
       'return state.places["Queue"].tokens.reduce(($acc1, $token1) => (($token1.priority > 1) ? $acc1 + $token1.wait : $acc1), 0);',
     );
-    expect(bodyOf("REDUCE(Queue, MAX(acc, .wait), rate)")).toBe(
-      'return state.places["Queue"].tokens.reduce(($acc1, $token1) => Math.max($acc1, $token1.wait), parameters.rate);',
-    );
     expect(bodyOf("RATIO(rate, Served.count)")).toBe(
       'return (state.places["Served"].count === 0 ? 0 : parameters.rate / state.places["Served"].count);',
     );
@@ -638,7 +541,7 @@ describe("lowering", () => {
 
   it("lowers a constraint to its atoms and the formula over them", () => {
     const { lowered } = constraint(
-      "ALWAYS(Infected.count < 500 AND Population > 0, 0, 50) AND (Infected.count > 100 => EVENTUALLY(MEDIAN(Queue, .wait) = 0, 0, 200))",
+      "ALWAYS(Infected.count < 500 AND Population > 0, 0, 50) AND (NOT Infected.count > 100 OR EVENTUALLY(MAX(Queue, .wait) = 0, 0, 200))",
     );
     if (lowered?.kind !== "constraint") {
       throw new Error("The expression should lower");
@@ -664,13 +567,15 @@ describe("lowering", () => {
           },
         },
         {
-          kind: "implies",
-          left: { kind: "atom", atom: 2 },
-          right: {
-            kind: "eventually",
-            window: { from: 0, to: 200 },
-            operand: { kind: "atom", atom: 3 },
-          },
+          kind: "or",
+          operands: [
+            { kind: "not", operand: { kind: "atom", atom: 2 } },
+            {
+              kind: "eventually",
+              window: { from: 0, to: 200 },
+              operand: { kind: "atom", atom: 3 },
+            },
+          ],
         },
       ],
     });
@@ -720,19 +625,9 @@ describe("a run", () => {
     expect(holds("EVENTUALLY(Infected.count = 0, 0, 40)")).toBe(false);
     expect(
       holds(
-        "ALWAYS(Infected.count > 500 => EVENTUALLY(Infected.count < 100, 0, 20))",
+        "ALWAYS(NOT Infected.count > 500 OR EVENTUALLY(Infected.count < 100, 0, 20))",
       ),
     ).toBe(true);
-  });
-
-  it("judges UNTIL by the first release", () => {
-    expect(holds("UNTIL(Infected.count < 700, Infected.count = 0)")).toBe(true);
-    expect(holds("UNTIL(Infected.count < 500, Infected.count = 0)")).toBe(
-      false,
-    );
-    expect(
-      holds("UNTIL(Infected.count < 700, Infected.count = 0, 0, 20)"),
-    ).toBe(false);
   });
 
   it("cannot judge a run on one instant", () => {
@@ -741,170 +636,40 @@ describe("a run", () => {
       evaluateExpression(analysis.tree!, analysis, valuesOfModel(model)),
     ).toBeNull();
   });
+});
 
-  it("reads a named condition again at each instant of a run", () => {
-    expect(holds("let calm = Infected.count < 500 in ALWAYS(calm)")).toBe(
-      false,
-    );
-    expect(holds("let limit = 700 in ALWAYS(Infected.count < limit)")).toBe(
-      true,
-    );
+describe("what a later stage adds", () => {
+  it("is not read yet: the functions are unknown, and the rest does not parse", () => {
+    for (const name of ["UNTIL", "REDUCE", "MEDIAN", "PERCENTILE"]) {
+      expect(messages(constraint(`${name}(rate > 1)`))).toContain(
+        `No function named ${name}.`,
+      );
+    }
+    for (const text of [
+      "rate > 1 => rate > 0",
+      "AND(rate > 1, rate > 2)",
+      "let double = rate * 2 in double > 1",
+    ]) {
+      const { diagnostics, lowered } = constraint(text);
+      expect(diagnostics).toContainEqual(
+        expect.objectContaining({ severity: "error" }),
+      );
+      expect(lowered).toBeNull();
+    }
   });
 });
 
-describe("named values", () => {
-  const text =
-    "let total = Susceptible.count + Infected.count + Recovered.count in let share = Infected.count / total in ROUND(share * 100)";
-
-  it("gives each let a line of its own, and its body the last", () => {
-    expect(metric(text).formatted).toBe(
-      "let total = Susceptible.count + Infected.count + Recovered.count in\nlet share = Infected.count / total in\nROUND(share * 100)",
-    );
-    expect(metric("MAX(let a = 1 in a + 1, 3)").formatted).toBe(
-      "MAX(let a = 1 in a + 1, 3)",
-    );
-  });
-
-  it("resolves a name to the let around it, before the names of the model", () => {
-    const analysis = metric("let Infected = 5 in Infected + rate");
-    expect(analysis.references.map((reference) => reference.target)).toEqual([
-      "local",
-      "parameter",
-    ]);
-    expect(valueOf("let Infected = 5 in Infected + rate")).toBe(6.5);
-    expect(messages(metric("(let a = 1 in a) + a"))).toEqual([
-      'No place, parameter or metric named "a".',
-    ]);
-  });
-
-  it("says what is expected next while a let is being written", () => {
-    const next = (written: string) => metric(written).diagnostics[0];
-    expect(next("let")).toMatchObject({
-      severity: "incomplete",
-      message: "Expected a name for the value.",
-    });
-    expect(next("let total")).toMatchObject({ message: 'Expected "=".' });
-    expect(next("let total =")).toMatchObject({ message: "Expected a value." });
-    expect(next("let total = 1")).toMatchObject({
-      severity: "incomplete",
-      message: 'Expected "in", then the expression that uses the value.',
-    });
-    expect(next("let total = 1 in")).toMatchObject({
-      message: "Expected a value.",
-    });
-    expect(next("let total = 1 in total")).toBeUndefined();
-  });
-
-  it("lowers the numbers a metric names to constants of its body, and writes named tokens into the loop that ends them", () => {
-    const analysis = metric(text);
-    const { lowered, tree } = analysis;
-    if (lowered?.kind !== "metric") {
-      throw new Error("The expression should lower");
-    }
-    expect(lowered.body).toBe(
-      [
-        'const total = ((state.places["Susceptible"].count + state.places["Infected"].count) + state.places["Recovered"].count);',
-        'const share = (state.places["Infected"].count / total);',
-        "return Math.round((share * 100));",
-      ].join("\n"),
-    );
-    expect(lowerTypeScriptToHir(lowered.body, "metric").ok).toBe(true);
-    expect(
-      lowerTypeScriptToHir(`return ${lowered.expression};`, "metric").ok,
-    ).toBe(true);
-    expect(
-      evaluateBindings(tree!, analysis, valuesOfModel(model)).map(
-        ({ binding, value }) => [binding.name, value],
-      ),
-    ).toEqual([
-      ["total", 1000],
-      ["share", 0.01],
-    ]);
-    expect(
-      bodyOf("let slow = FILTER(Queue, .wait > 10) in let n = slow.count in n"),
-    ).toBe(
-      [
-        'const n = state.places["Queue"].tokens.reduce(($acc1, $token1) => (($token1.wait > 10) ? $acc1 + 1 : $acc1), 0);',
-        "return n;",
-      ].join("\n"),
-    );
-  });
-
-  it("shows what a named list holds", () => {
-    const analysis = metric(
-      "let slow = FILTER(Queue, .wait > 10) in SUM(slow, .wait)",
-    );
-    expect(
-      evaluateBindings(analysis.tree!, analysis, valuesOfModel(model)).map(
-        ({ value }) => value,
-      ),
-    ).toMatchObject([{ count: 3 }]);
-  });
-
-  it("writes a named value out where a name cannot be a constant or is given twice", () => {
-    expect(bodyOf("let state = 2 in state * 3")).toBe("return ((2) * 3);");
-    expect(bodyOf("let a = 1 in let a = a + 1 in a")).toBe(
-      "return (((1) + 1));",
-    );
-  });
-
-  it("reads `acc` as the innermost binding of it, a let or a REDUCE", () => {
-    expect(valueOf("let acc = 100 in REDUCE(Queue, acc + .wait, 0)")).toBe(75);
-    expect(valueOf("REDUCE(Queue, let acc = 1 in acc + .wait, 0)")).toBe(22);
-  });
-
-  it("writes a named condition out in the atom of a constraint that reads it", () => {
-    const atomsOf = (expression: string) => {
-      const { lowered } = constraint(expression);
-      return lowered?.kind === "constraint" ? lowered.program : null;
-    };
-    expect(
-      atomsOf("let calm = Infected.count < 500 in IF(calm, 1, 0) > 0")?.atoms,
-    ).toMatchObject([
-      {
-        condition: '((((state.places["Infected"].count < 500)) ? 1 : 0) > 0)',
-      },
-    ]);
-    expect(
-      atomsOf(
-        "let calm = (let low = Infected.count < 500 in low) in ALWAYS(calm)",
-      )?.formula,
-    ).toEqual({
-      kind: "always",
-      window: null,
-      operand: { kind: "atom", atom: 0 },
-    });
-  });
-
-  it("writes a metric that names values out in the metric that reads it", () => {
-    const reading = analyzeExpression(
-      "Doubled + 1",
-      {
-        ...model,
-        metrics: [
-          { name: "Doubled", expression: "let twice = rate * 2 in twice" },
-        ],
-      },
-      { kind: "metric" },
-    );
-    expect(reading.lowered).toMatchObject({
-      body: "return (((parameters.rate * 2)) + 1);",
-    });
-  });
-
-  it("keeps the lines of an expression in a metric's code", () => {
-    const formatted = metric(text).formatted!;
-    const code = writeMetricExpression(formatted, "return 1;", "return 0;");
-    expect(code.split("\n")).toHaveLength(4);
-    expect(readMetricExpression(code)).toBe(formatted);
+describe("a metric's code", () => {
+  it("keeps the expression in a comment above the body, and the body where the text does not check", () => {
+    const code = writeMetricExpression("rate * 2", "return 1;", "return 0;");
+    expect(code).toBe("// expression: rate * 2\nreturn 1;");
+    expect(readMetricExpression(code)).toBe("rate * 2");
     expect(writeMetricExpression("rate +", null, code)).toBe(
       "// expression: rate +\nreturn 1;",
     );
     expect(readMetricExpression("return 1;")).toBeNull();
   });
-});
 
-describe("a metric's code", () => {
   it.each(["\r\n", "\r", "\u2028", "\u2029"])(
     "keeps a text broken by %j in comments, one line each",
     (lineBreak) => {

@@ -5,7 +5,7 @@ role: A text field for a metric or a constraint in the expression language, wher
 
 # The expression editor
 
-A prototype of a code input that is not Monaco. `ExpressionEditor` is a short text in the [expression language](layer:core.expression), written the way a spreadsheet formula is. A place, a parameter or a metric the model has is drawn as a chip, and so is a value the expression names with `let` and an attribute of a token. A function call is drawn as a node. The text is the value: a chip is a drawing over a name, and deleting or retyping the name removes or forms it again.
+A prototype of a code input that is not Monaco. `ExpressionEditor` is a short text in the [expression language](layer:core.expression), written the way a spreadsheet formula is. A place, a parameter or a metric the model has is drawn as a chip, and so is an attribute of a token. A function call is drawn as a node. The text is the value: a chip is a drawing over a name, and deleting or retyping the name removes or forms it again.
 
 ## Interface
 
@@ -42,8 +42,6 @@ A metric and a constraint are written in this field: in the properties panel, an
 **`.count` is half of the pill of its list.** Where `.count` is written straight after a name drawn as a chip, the chip ends square and `.count` is the second half of the same pill, with one line between the two and its dot drawn as the dot of an attribute is. It stays text: the caret goes into it, and deleting a letter of it gives the chip its round end back. `.count` after a call is plain text after the frame. The mark of `.count` is registered ahead of the nodes, which makes it the inner one: a half that wrapped a piece of a frame would break the frame in two.
 
 **A chip is lower than every frame.** A chip that reached the edge of the frame it is in would paint over the line of that frame. The lowest frame is one pixel taller than a chip on each side, and frames stop getting lower at that depth.
-
-**A named value shows what it is.** Each `let` an expression opens with shows its value at the end of its line, on the values of the model: a number, or how many tokens a list holds.
 
 **Completion follows the place.** After a dot it lists what the thing before the dot has and nothing else: the attributes of a token, or `count` for a list. Inside the argument a function computes per token, the attributes of the token come first, written whole as `.name`. A typed word matches the names it starts a word of, not any name that holds its letters.
 

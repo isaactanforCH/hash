@@ -64,47 +64,6 @@ export const FilterThenAggregate: Story = {
   },
 };
 
-/**
- * REDUCE builds a number token by token: `acc` is the result so far, which
- * starts as the last argument.
- */
-export const Reduce: Story = {
-  args: {
-    preset: {
-      model: serviceModel,
-      self: "Longest wait",
-      expression: "REDUCE(Queue, MAX(acc, .wait), 0)",
-    },
-  },
-};
-
-/** MEDIAN and PERCENTILE, on a list named once and used twice. */
-export const Percentiles: Story = {
-  args: {
-    preset: {
-      model: serviceModel,
-      self: "Wait spread",
-      expression:
-        "let slow = FILTER(Queue, .wait > 5) in\nlet typical = MEDIAN(slow, .wait) in\nPERCENTILE(slow, .wait, 0.9) - typical",
-    },
-  },
-};
-
-/**
- * `let name = value in` gives a value a name for the rest of the expression.
- * Each one takes a line, with its value at the end of it.
- */
-export const NamedValues: Story = {
-  args: {
-    preset: {
-      model: epidemicModel,
-      self: "Attack rate percent",
-      expression:
-        "let total = Susceptible.count + Infected.count + Recovered.count in\nlet affected = Infected.count + Recovered.count in\nROUND(RATIO(affected, total) * 100)",
-    },
-  },
-};
-
 /** A call is a node of the colour of its kind, and a call inside another sits in a lower frame. */
 export const NestedFunctions: Story = {
   args: {
