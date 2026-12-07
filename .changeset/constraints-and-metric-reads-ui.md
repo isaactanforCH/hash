@@ -4,4 +4,4 @@
 
 pr: 10672
 
-Adds constraints to the Entities pane, and writes metrics and constraints as expressions.
+Lists metrics and constraints in the Entities pane, edits them in the properties panel, and writes them as expressions.
