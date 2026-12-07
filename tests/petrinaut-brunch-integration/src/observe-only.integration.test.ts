@@ -32,6 +32,7 @@ import { installFauxProvider } from "@local/pi-faux-providers/install-faux-provi
 
 import type {
   AgentConversationObservationSnapshot,
+  FlueClient,
   FlueConversationMessage,
 } from "@flue/sdk";
 import type {
@@ -788,6 +789,7 @@ test("the conversation store carries one send and one browser call to a settled 
       executed.push(call.toolCallId);
       return outline;
     },
+    restoreDraft: (text) => reported.push(new Error(`Restored: ${text}`)),
     report: (error) => reported.push(error),
     onStep: (event, commands) => steps.push({ at: now(), event, commands }),
   });
@@ -862,6 +864,12 @@ test("the conversation store carries one send and one browser call to a settled 
 
     const state = store.getState();
     expect(state.sends).toEqual([]);
+    // The record ties its message to the page's send by the admitted submission.
+    expect(
+      state.observation.record?.messages
+        .filter((message) => message.purpose === "user")
+        .map((message) => message.submissionId),
+    ).toEqual([settlement.submissionId]);
     const view = selectConversationStateView(state);
     expect(view.isRunning).toBe(false);
     expect(view.calls).toEqual({ "o8-outline": { status: "done" } });
@@ -889,5 +897,247 @@ test("the conversation store carries one send and one browser call to a settled 
   } finally {
     store.close();
     backend.close();
+  }
+}, 30_000);
+
+/** A second Flue client for `conversation` whose requests go through `fetch`. */
+const clientThrough = (
+  conversation: Conversation,
+  fetch: typeof globalThis.fetch,
+) =>
+  createFlueClient({
+    fetch,
+    headers: agentOwnershipHeaders(conversation.identity),
+    url: conversation.client.url,
+  });
+
+/** A conversation store over the Flue backend, through `client`, recording what it does. */
+const storeFor = (
+  conversation: Conversation,
+  client: FlueClient = conversation.client,
+) => {
+  const backend = createFlueConversationBackend({
+    client,
+    liveToolStream: {
+      headers: agentOwnershipHeaders(conversation.identity),
+      fetch: conversation.fetch,
+    },
+    tools: { clientToolNames: canonicalPetrinautClientToolNames },
+    actorKey: conversation.identity.actorKey,
+    fetch: conversation.fetch,
+    binding: conversation.binding,
+    browserCalls: {
+      metadataFor: () => undefined,
+      prepareInput: () => {},
+      admit: async () => ({ admitted: true }),
+      acceptsRevision: () => true,
+    },
+  });
+  const steps: {
+    readonly event: ConversationEvent;
+    readonly commands: readonly ConversationCommand[];
+  }[] = [];
+  const restored: string[] = [];
+  const reported: unknown[] = [];
+  const store = createConversationStore({
+    backend,
+    tools: {
+      runsInBrowser: (toolName) => browserToolFacts(toolName).automatic,
+    },
+    execute: async () => outline,
+    restoreDraft: (text) => restored.push(text),
+    report: (error) => reported.push(error),
+    onStep: (event, commands) => steps.push({ event, commands }),
+  });
+  const settledHere = () =>
+    vi.waitFor(
+      () => {
+        const entry = store
+          .getState()
+          .observation.record?.settlements.find(({ submissionId }) =>
+            store.getState().submissionsStartedHere.has(submissionId),
+          );
+        if (entry === undefined) {
+          throw new Error("The store's submission has not settled.");
+        }
+        return entry;
+      },
+      { timeout: 20_000, interval: 10 },
+    );
+  const recordedUserSubmissions = () =>
+    store
+      .getState()
+      .observation.record?.messages.filter(
+        (message) => message.purpose === "user",
+      )
+      .map((message) => message.submissionId);
+  return {
+    store,
+    steps,
+    restored,
+    reported,
+    settledHere,
+    recordedUserSubmissions,
+    close: () => {
+      store.close();
+      backend.close();
+    },
+  };
+};
+
+test("the store sees a first send made while its first read of the conversation is still in flight", async () => {
+  const conversation = await conversationFor("store-first-read");
+  faux.setResponses([fauxAssistantMessage([fauxText("Seen.")])]);
+  const firstRead = Promise.withResolvers<number>();
+  const release = Promise.withResolvers<void>();
+  let reads = 0;
+  // The observation's first read gets its answer before the send, that the
+  // conversation does not exist, but lands only after the send's admission.
+  const client = clientThrough(conversation, async (input, init) => {
+    const request = new Request(input, init);
+    const response = await conversation.fetch(request);
+    if (new URL(request.url).searchParams.get("view") === "history") {
+      reads += 1;
+      if (reads === 1) {
+        firstRead.resolve(response.status);
+        await release.promise;
+      }
+    }
+    return response;
+  });
+  const { store, steps, restored, reported, settledHere, close } = storeFor(
+    conversation,
+    client,
+  );
+  try {
+    expect(await firstRead.promise).toBe(404);
+    expect(store.getState().observation.phase).toBe("loading");
+    store.dispatch({
+      type: "sendRequested",
+      messageId: `page-message-${crypto.randomUUID()}`,
+      text: "Hello.",
+    });
+    await vi.waitFor(
+      () =>
+        expect(steps.map(({ event }) => event.type)).toContain("sendAdmitted"),
+      { timeout: 5_000, interval: 10 },
+    );
+    release.resolve();
+
+    const settlement = await settledHere();
+    expect(settlement.outcome).toBe("completed");
+    expect(reads).toBeGreaterThanOrEqual(2);
+    const view = selectConversationStateView(store.getState());
+    expect(view.messages.filter(({ role }) => role === "user")).toHaveLength(1);
+    expect(view.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      parts: [expect.objectContaining({ type: "text", text: "Seen." })],
+    });
+    expect(restored).toEqual([]);
+    expect(reported).toEqual([]);
+  } finally {
+    release.resolve();
+    close();
+  }
+}, 30_000);
+
+test("a send whose answer is lost is repeated once under the same delivery key and admitted with its original submission", async () => {
+  const conversation = await conversationFor("store-unconfirmed");
+  faux.setResponses([fauxAssistantMessage([fauxText("Sent once.")])]);
+  const sendPath = new URL(conversation.client.url).pathname;
+  const answered: number[] = [];
+  // The first send reaches the server and is answered, and the answer is lost.
+  const client = clientThrough(conversation, async (input, init) => {
+    const request = new Request(input, init);
+    const response = await conversation.fetch(request);
+    if (
+      request.method === "POST" &&
+      new URL(request.url).pathname === sendPath
+    ) {
+      answered.push(response.status);
+      if (answered.length === 1) {
+        await response.body?.cancel();
+        throw new TypeError(
+          "The network connection was lost after the server answered.",
+        );
+      }
+    }
+    return response;
+  });
+  const sendSpy = vi.spyOn(client, "send");
+  const {
+    store,
+    steps,
+    restored,
+    reported,
+    settledHere,
+    recordedUserSubmissions,
+    close,
+  } = storeFor(conversation, client);
+  try {
+    const messageId = `page-message-${crypto.randomUUID()}`;
+    store.dispatch({ type: "sendRequested", messageId, text: "Add a place." });
+    const settlement = await settledHere();
+
+    expect(answered).toHaveLength(2);
+    expect(answered.every((status) => status >= 200 && status < 300)).toBe(
+      true,
+    );
+    expect(sendSpy).toHaveBeenCalledTimes(2);
+    const [first, repeat] = sendSpy.mock.calls.map(([options]) => options);
+    expect(first?.idempotencyKey).toBe(`ai-sdk:user:${messageId}`);
+    expect(repeat).toEqual(first);
+    expect(sendSpy.mock.settledResults[1]?.value).toMatchObject({
+      submissionId: settlement.submissionId,
+      deduplicated: true,
+    });
+
+    expect(
+      steps
+        .filter(({ event }) => event.type.startsWith("send"))
+        .map(({ event }) => event),
+    ).toEqual([
+      { type: "sendRequested", messageId, text: "Add a place." },
+      expect.objectContaining({
+        type: "sendRefused",
+        messageId,
+        reason: "unconfirmed",
+      }),
+      {
+        type: "sendAdmitted",
+        messageId,
+        submissionId: settlement.submissionId,
+      },
+    ]);
+    const submits = steps.flatMap(({ commands }) =>
+      commands.flatMap((command) =>
+        command.type === "submit" ? [command.send] : [],
+      ),
+    );
+    expect(submits.map(({ messageId: id, state }) => [id, state])).toEqual([
+      [messageId, "sending"],
+      [messageId, "confirming"],
+    ]);
+
+    expect(settlement.outcome).toBe("completed");
+    expect(recordedUserSubmissions()).toEqual([settlement.submissionId]);
+    const state = store.getState();
+    expect(state.sends).toEqual([]);
+    const view = selectConversationStateView(state);
+    expect(view.isRunning).toBe(false);
+    expect(view.notice).toBeUndefined();
+    expect(view.messages.filter(({ role }) => role === "user")).toEqual([
+      expect.objectContaining({
+        parts: [expect.objectContaining({ text: "Add a place." })],
+      }),
+    ]);
+    expect(view.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      status: { type: "complete" },
+    });
+    expect(restored).toEqual([]);
+    expect(reported).toEqual([]);
+  } finally {
+    close();
   }
 }, 30_000);
